@@ -23,6 +23,7 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgresql://findesk:findesk-lab-only@db:5432/findesk
+      KB_DATABASE_URL: postgresql://findesk_app:findesk-app-lab-only@db:5432/findesk
       LLM_MODE: ${LLM_MODE:-replay}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       LLM_API_KEY: ${LLM_API_KEY:-}

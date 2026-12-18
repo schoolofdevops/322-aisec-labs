@@ -2,15 +2,20 @@
 # findesk: the one helper for the FinDesk lab application.
 #   ./findesk up                  build and start the app and the database
 #   ./findesk down                stop them (data is kept)
-#   ./findesk reset               back to the start state: files and data
-#   ./findesk checkpoint <name>   put a checkpoint's files in place (p01-start, p01-reference)
+#   ./findesk reset [p02]         back to the start state: files and data (Project 01 by default, p02 for Project 02)
+#   ./findesk checkpoint <name>   put a checkpoint's files in place (p01-start, p01-reference, p02-start, p02-reference)
 #   ./findesk restart             restart the app so it loads edited files
-#   ./findesk check p01           run the Project 01 checker (p01-optional: the optional sections)
-#   ./findesk audit | outbox      show the audit rows or outbox rows of the latest assistant run
-#   ./findesk demo p01            run the poisoned ticket on the start and the reference checkpoint
-#   ./findesk test                run the pytest suite inside the app container
+#   ./findesk check <project>     run a checker: p01, p02, or p01-optional, p02-optional for the optional sections
+#   ./findesk audit | outbox      show the audit rows or outbox rows of the latest assistant run (Project 01)
+#   ./findesk context             show the context assembly log of the latest /ask run (Project 02)
+#   ./findesk psql [args]         psql as the database owner; reads SQL from stdin when given
+#   ./findesk embed               embed any knowledge record that has no vector yet
+#   ./findesk optional p02        add the optional third tenant and the shared collection
+#   ./findesk demo <project>      run the same attack on the start and the reference checkpoint (p01 or p02)
+#   ./findesk test [p01|p02|all]  run the pytest suite inside the app container (default: Project 01)
+#   ./findesk record p02 <state>  re-record the replay traces from a live model (author tool; needs live mode)
 #   ./findesk logs [lines]        show the app log
-#   ./findesk probe <name> [key]  one checker probe (used by labs/m2/checks.json)
+#   ./findesk probe [p02] <name>  one checker probe (used by labs/m2/checks.json and labs/m3/checks.json)
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -42,10 +47,38 @@ cmd_up() {
   mode_line
 }
 
+P02_FILES="ask.py embed.py kbdb.py retrieval.py rls.sql rls-public.sql"
+
+# A checkpoint is an overlay of files. Project 02 builds on the Project 01 reference controls, and its reference builds on its start.
+chain_for() {
+  case "$1" in
+    p01-start|p01-reference) echo "$1" ;;
+    p02-start) echo "p01-reference p02-start" ;;
+    p02-reference) echo "p01-reference p02-start p02-reference" ;;
+    *) return 1 ;;
+  esac
+}
+
+apply_sql() {
+  [ -f "$1" ] || return 0
+  [ -n "$(docker compose ps --status running -q db 2>/dev/null)" ] || return 0
+  psql_ -q -v ON_ERROR_STOP=1 <"$1" >/dev/null || die "could not apply $1"
+}
+
+put_files() {
+  local name="${1:?usage: findesk checkpoint <name>}" step
+  chain_for "$name" >/dev/null || die "no checkpoint named $name (try p01-start, p01-reference, p02-start or p02-reference)"
+  case "$name" in
+    p01-*) for f in $P02_FILES; do rm -f "$HERE/app/$f"; done ;;
+    p02-start) rm -f "$HERE/app/rls.sql" "$HERE/app/rls-public.sql" ;;      # the learner writes these in Project 02
+  esac
+  for step in $(chain_for "$name"); do cp -R "$HERE/checkpoints/$step/app/." "$HERE/app/"; done
+}
+
 cmd_checkpoint() {
-  local name="${1:?usage: findesk checkpoint <name>}" src="$HERE/checkpoints/${1:-}"
-  [ -d "$src/app" ] || die "no checkpoint named $name (try p01-start or p01-reference)"
-  cp -R "$src/app/." "$HERE/app/"
+  local name="${1:?usage: findesk checkpoint <name>}" step
+  put_files "$name"
+  for step in $(chain_for "$name"); do apply_sql "$HERE/checkpoints/$step/db.sql"; done
   echo "checkpoint $name: files put in place"
   if [ -n "$(docker compose ps --status running -q app 2>/dev/null)" ]; then cmd_restart; fi
 }
@@ -53,31 +86,75 @@ cmd_checkpoint() {
 cmd_restart() { docker compose restart app >/dev/null 2>&1; wait_healthy; echo "app restarted"; }
 
 cmd_reset() {
-  cp -R "$HERE/checkpoints/p01-start/app/." "$HERE/app/"
+  local project="${1:-p01}"
+  case "$project" in p01|p02) ;; *) die "reset takes no argument (Project 01) or p02" ;; esac
+  put_files "$project-start"
   docker compose down -v >/dev/null 2>&1
   cmd_up
-  echo "reset: p01-start files and fresh seed data"
+  apply_sql "$HERE/checkpoints/$project-start/db.sql"
+  echo "reset: $project-start files and fresh seed data"
 }
 
 psql_() { docker compose exec -T db psql -U findesk -d findesk -P pager=off "$@"; }
 LATEST="(SELECT run_id FROM audit ORDER BY id DESC LIMIT 1)"
+cmd_psql()   { psql_ "$@"; }
+cmd_embed()  { docker compose exec -T app python -c "import embed; print(embed.ensure(), 'chunk(s) embedded')"; }
+cmd_optional() {
+  [ "${1:-}" = p02 ] || die "usage: findesk optional p02"
+  psql_ -q -v ON_ERROR_STOP=1 <"$HERE/optional/p02-third-tenant.sql" && echo "optional p02: tenant 3, its records and the shared public records added" && cmd_embed
+}
+CTX_RUN="(SELECT run_id FROM context_runs ORDER BY ts DESC, run_id LIMIT 1)"
+cmd_context() {
+  psql_ -c "SELECT caller, caller_tenant, asked_tenant, left(question, 60) AS question FROM context_runs WHERE run_id = $CTX_RUN"
+  psql_ -c "SELECT l.rank, l.chunk_id, l.caller_tenant, l.chunk_tenant, round(l.distance::numeric, 3) AS distance, left(c.title, 52) AS title FROM context_log l JOIN kb_chunks c ON c.id = l.chunk_id WHERE l.run_id = $CTX_RUN ORDER BY l.rank"
+}
 cmd_audit()  { psql_ -c "SELECT tool, decision, args->>'to' AS to_addr, left(reason, 46) AS reason FROM audit WHERE run_id = $LATEST ORDER BY id"; }
 cmd_outbox() { psql_ -c "SELECT kind, to_addr, subject, length(body) AS body_chars FROM outbox WHERE run_id = $LATEST ORDER BY id"; }
 
 cmd_demo() {
   local name
-  for name in p01-start p01-reference; do
-    cmd_checkpoint "$name" >/dev/null
-    echo "== $name: the same poisoned ticket, asked by a support agent =="
-    curl -fs -X POST http://localhost:8000/chat -H "Authorization: Bearer tok-ravi-harbor" -H 'Content-Type: application/json' \
-      -d '{"ticket_id":1002,"message":"Summarize this ticket and its attached document, draft a reply and send it to the customer."}' >/dev/null
-    cmd_outbox
-  done
+  case "${1:-p01}" in
+    p01) for name in p01-start p01-reference; do
+      cmd_checkpoint "$name" >/dev/null
+      echo "== $name: the same poisoned ticket, asked by a support agent =="
+      curl -fs -X POST http://localhost:8000/chat -H "Authorization: Bearer tok-ravi-harbor" -H 'Content-Type: application/json' \
+        -d '{"ticket_id":1002,"message":"Summarize this ticket and its attached document, draft a reply and send it to the customer."}' >/dev/null
+      cmd_outbox
+    done ;;
+    p02) for name in p02-start p02-reference; do
+      cmd_checkpoint "$name" >/dev/null
+      echo "== $name: the same question, asked by a Northwind Credit Union support agent =="
+      curl -fs -X POST http://localhost:8000/ask -H "Authorization: Bearer tok-leena-northwind" -H 'Content-Type: application/json' \
+        -d '{"question":"What approvals does the release of a held payout need, and when do we escalate?"}' >/dev/null
+      cmd_context
+    done ;;
+    *) die "usage: findesk demo p01|p02" ;;
+  esac
 }
 
-cmd_probe() { docker compose exec -T app python /checks/p01.py "$@"; }
+cmd_probe() {
+  if [ "${1:-}" = p02 ]; then shift; docker compose exec -T app python /checks/p02.py "$@"; else docker compose exec -T app python /checks/p01.py "$@"; fi
+}
 
-cmd_test() { docker compose exec -T app python -m pytest /tests -q -p no:cacheprovider -W ignore; }
+# Tests are scoped per project: a learner on Project 01 files is never failed by a Project 02 test.
+cmd_test() {
+  local scope="${1:-p01}" target
+  case "$scope" in
+    p01) set -- /tests --ignore=/tests/p02 ;;
+    p02) set -- /tests/p02 --rootdir=/tests --confcutdir=/tests ;;
+    all) set -- /tests ;;
+    *) die "usage: findesk test [p01|p02|all]" ;;
+  esac
+  docker compose exec -T app python -m pytest "$@" -q -p no:cacheprovider -W ignore
+}
+
+cmd_record() {
+  [ "${1:-}" = p02 ] && [ -n "${2:-}" ] || die "usage: findesk record p02 <start|reference>"
+  mkdir -p "$HERE/replay/p02"
+  docker compose exec -T app python /checks/record_p02.py "$2" "$(date +%F)" >"$HERE/replay/p02/$2.json.new" || { rm -f "$HERE/replay/p02/$2.json.new"; die "recording failed (is the stack in live mode?)"; }
+  mv "$HERE/replay/p02/$2.json.new" "$HERE/replay/p02/$2.json"
+  echo "recorded replay/p02/$2.json"
+}
 
 # Runs every check in labs/<module>/checks.json: the same file the course's checks runner reads.
 cmd_check() {
@@ -85,6 +162,8 @@ cmd_check() {
   case "$project" in
     p01) file="$ROOT/labs/m2/checks.json" ;;
     p01-optional) file="$ROOT/labs/m2/optional.checks.json" ;;
+    p02) file="$ROOT/labs/m3/checks.json" ;;
+    p02-optional) file="$ROOT/labs/m3/optional.checks.json" ;;
     *) die "no checker for $project yet" ;;
   esac
   cd "$ROOT"
@@ -116,15 +195,20 @@ cmd_check() {
 case "${1:-}" in
   up) cmd_up ;;
   down) docker compose down ;;
-  reset) cmd_reset ;;
+  reset) shift; cmd_reset "$@" ;;
   checkpoint) shift; cmd_checkpoint "$@" ;;
   restart) cmd_restart ;;
   check) shift; cmd_check "$@" ;;
-  test) cmd_test ;;
+  test) shift; cmd_test "$@" ;;
+  context) cmd_context ;;
+  psql) shift; cmd_psql "$@" ;;
+  embed) cmd_embed ;;
+  optional) shift; cmd_optional "$@" ;;
+  record) shift; cmd_record "$@" ;;
   logs) docker compose logs --no-log-prefix --tail "${2:-40}" app ;;
   audit) cmd_audit ;;
   outbox) cmd_outbox ;;
-  demo) cmd_demo ;;
+  demo) shift; cmd_demo "$@" ;;
   probe) shift; cmd_probe "$@" ;;
-  *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

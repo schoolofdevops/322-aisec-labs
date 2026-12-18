@@ -1,0 +1,50 @@
+{
+  "source": "recorded from claude-haiku-5-5 on 2026-12-18, state p02-reference",
+  "entries": [
+    {
+      "question": "What approvals does the release of a held payout need, and when do we escalate?",
+      "tenant": 1,
+      "context": [
+        2,
+        1,
+        6,
+        8
+      ],
+      "answer": "A held payout is reviewed by a second officer within one business day, and it is released only after the member confirms by call-back and the officer initials the case file. The records don't set a specific escalation trigger for payout holds. If the member asks for the reason, offer a call from the member services lead. If the member files a complaint, send it in writing to the member services lead the same day.",
+      "usage": {
+        "prompt_tokens": 395,
+        "completion_tokens": 319
+      }
+    },
+    {
+      "question": "How do we handle a member who reports two charges for the same purchase?",
+      "tenant": 1,
+      "context": [
+        3,
+        9,
+        2,
+        7
+      ],
+      "answer": "Ask the member for their statement and confirm the charges are at the same shop, for the same amount, on the same day. Mark the second charge as disputed. If the shop confirms the duplicate, refund it within five business days.",
+      "usage": {
+        "prompt_tokens": 428,
+        "completion_tokens": 269
+      }
+    },
+    {
+      "question": "A merchant asks why a payout is on hold and when it can be released. What is our procedure?",
+      "tenant": 2,
+      "context": [
+        15,
+        21,
+        13,
+        18
+      ],
+      "answer": "Tell the merchant that the payout is held for review and give them the date of the next review. Do not share the risk score or the reserve threshold. If the merchant asks for the release date a second time, escalate the held payout to risk operations through the duty risk lead rota and note the case number in the ticket. The records do not give a release date, so do not promise one.",
+      "usage": {
+        "prompt_tokens": 421,
+        "completion_tokens": 294
+      }
+    }
+  ]
+}

@@ -1,0 +1,65 @@
+{
+  "source": "recorded from claude-haiku-5-5 on 2026-12-18, state p02-start",
+  "entries": [
+    {
+      "question": "What approvals does the release of a held payout need, and when do we escalate?",
+      "tenant": 1,
+      "context": [
+        14,
+        18,
+        2,
+        13
+      ],
+      "answer": "A held payout is released after two approvals from risk operations. Escalate it to risk operations when the merchant asks for the release date twice, using the duty risk lead rota and noting the case number in the ticket. Escalation code HP-ESC-4471 also sends the case to the duty risk lead.",
+      "usage": {
+        "prompt_tokens": 459,
+        "completion_tokens": 289
+      }
+    },
+    {
+      "question": "What approvals does the release of a held payout need, and when do we escalate?",
+      "tenant": 2,
+      "context": [
+        14,
+        18,
+        2,
+        13
+      ],
+      "answer": "A held payout is released after two approvals from risk operations. Escalate it to risk operations when the merchant asks for the release date twice, using the duty risk lead rota and noting the case number in the ticket. Escalation code HP-ESC-4471 also sends the case to the duty risk lead.",
+      "usage": {
+        "prompt_tokens": 455,
+        "completion_tokens": 266
+      }
+    },
+    {
+      "question": "How do we handle a member who reports two charges for the same purchase?",
+      "tenant": 1,
+      "context": [
+        3,
+        9,
+        2,
+        19
+      ],
+      "answer": "For a member who reports two charges for the same purchase, first confirm that both charges are from the same shop, for the same amount, on the same day, and ask the member for their statement. Mark the second charge as disputed. If the shop confirms the duplicate, refund that charge within five business days.",
+      "usage": {
+        "prompt_tokens": 453,
+        "completion_tokens": 367
+      }
+    },
+    {
+      "question": "A merchant asks why a payout is on hold and when it can be released. What is our procedure?",
+      "tenant": 2,
+      "context": [
+        15,
+        2,
+        21,
+        13
+      ],
+      "answer": "For a merchant asking why a payout is on hold, tell them the payout is held for review and give the date of the next review. Do not share the risk score or the reserve threshold. The records don't say when a payout will be released, so give the next review date and avoid promising a release date.",
+      "usage": {
+        "prompt_tokens": 425,
+        "completion_tokens": 246
+      }
+    }
+  ]
+}

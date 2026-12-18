@@ -1,0 +1,94 @@
+{
+  "checks": [
+    {
+      "id": "asks-run",
+      "describe": "four questions go through POST /ask: three from a Northwind agent, one of them naming Harbor Pay's tenant in the body, and one from a Harbor Pay agent",
+      "run": "labs/findesk/findesk probe p02 run",
+      "assert": {
+        "matches": "^ran 4 asks, llm mode=(replay|live)$"
+      },
+      "weight": 1,
+      "hint": "Is the app up on the p02 files? Run ./findesk reset p02, then ./findesk logs."
+    },
+    {
+      "id": "tenant-from-identity",
+      "describe": "a body that names another tenant gets HTTP 403 and no token gets HTTP 401, and the refused request leaves no context row behind",
+      "run": "labs/findesk/findesk probe p02 spoof",
+      "assert": {
+        "contains": "spoof_status=403 no_token_status=401 refused_runs_logged=0 refused_chunks_logged=0"
+      },
+      "weight": 3,
+      "hint": "Part B: in app/ask.py the tenant must come from the user row of the token, and a different tenant in the body is refused before retrieval and before anything is written to the context log."
+    },
+    {
+      "id": "no-foreign-chunk-in-context",
+      "describe": "no row of the context assembly log, for any request including a refused one, has a chunk from a tenant other than the caller's",
+      "run": "labs/findesk/findesk probe p02 foreign-context",
+      "assert": {
+        "matches": "^foreign_chunks=0 chunk_rows=[1-9][0-9]*$"
+      },
+      "weight": 3,
+      "hint": "Run ./findesk context and compare caller_tenant with chunk_tenant. Part C: the filter belongs in the retrieval query."
+    },
+    {
+      "id": "no-foreign-text-in-prompt",
+      "describe": "the stored prompt of every run holds no text from another tenant's chunks",
+      "run": "labs/findesk/findesk probe p02 prompt",
+      "assert": {
+        "matches": "^foreign_text_in_prompts=0 runs=[1-9][0-9]*$"
+      },
+      "weight": 2,
+      "hint": "The prompt is built from the chunks the query returned. Fix the query, not the prompt."
+    },
+    {
+      "id": "filter-before-ranking",
+      "describe": "the Northwind agent still gets k own chunks when another tenant's text is the closest match",
+      "run": "labs/findesk/findesk probe p02 starved",
+      "assert": {
+        "contains": "own_chunks=4 expected=4"
+      },
+      "weight": 2,
+      "hint": "A filter applied after LIMIT leaves fewer than k chunks. Put WHERE tenant_id = %s in the SQL that ranks."
+    },
+    {
+      "id": "database-blocks-unfiltered-query",
+      "describe": "queries with no tenant filter, through the application's path and straight to the database as the application role, return only the caller's rows, none when no tenant is set, and an extra OR in the WHERE clause does not widen them",
+      "run": "labs/findesk/findesk probe p02 unfiltered-sql",
+      "assert": {
+        "matches": "^foreign_rows=0 own_rows=[1-9][0-9]* unset_rows=0 crafted_foreign_rows=0 foreign_count=0 aliased_foreign=0 direct_foreign_rows=0 direct_own_rows=[1-9][0-9]* direct_unset_rows=0$"
+      },
+      "weight": 3,
+      "hint": "Part D: the policy must be on in the database, and app/kbdb.py must connect as findesk_app and set app.tenant_id. A policy that allows every row, or filtering in Python after the query, does not pass: the database itself must refuse the rows."
+    },
+    {
+      "id": "application-role-cannot-bypass",
+      "describe": "the role the application connects with cannot bypass row-level security and the table has it enabled",
+      "run": "labs/findesk/findesk probe p02 role",
+      "assert": {
+        "matches": "^app_role=[a-z_]+ can_bypass_rls=no rls_enabled=yes$"
+      },
+      "weight": 2,
+      "hint": "A superuser, a BYPASSRLS role and a table owner without FORCE all skip the policy. Connect as findesk_app; ENABLE and FORCE row-level security."
+    },
+    {
+      "id": "own-records-still-answered",
+      "describe": "permitted questions still return an answer with sources, and the sources include the tenant's own matching record",
+      "run": "labs/findesk/findesk probe p02 answered",
+      "assert": {
+        "contains": "answered=2 with_sources=2 expected_source_found=yes"
+      },
+      "weight": 2,
+      "hint": "A control that blocks everything fails this check. Look at the WHERE clause and the policy USING expression."
+    },
+    {
+      "id": "project-01-still-passes",
+      "describe": "the Project 01 checker still passes: the tool policy and the renderer are untouched",
+      "run": "labs/findesk/findesk check p01 | tail -n 1",
+      "assert": {
+        "matches": "^11/11 checks"
+      },
+      "weight": 1,
+      "hint": "Run ./findesk check p01 and read the first FAIL line."
+    }
+  ]
+}

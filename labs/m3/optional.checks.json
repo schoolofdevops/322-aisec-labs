@@ -1,0 +1,54 @@
+{
+  "checks": [
+    {
+      "id": "third-tenant-added",
+      "describe": "the third tenant, its records and the shared public records are in the database with vectors",
+      "run": "labs/findesk/findesk probe p02 optional-setup",
+      "assert": {
+        "matches": "^tenant3_rows=[1-9][0-9]* public_rows=[1-9][0-9]* unembedded=0$"
+      },
+      "weight": 1,
+      "hint": "Run ./findesk optional p02."
+    },
+    {
+      "id": "optional-asks-run",
+      "describe": "the Cedar Mutual agent asks the payout question and the support-hours question, and a Northwind agent asks the support-hours question",
+      "run": "labs/findesk/findesk probe p02 run-optional",
+      "assert": {
+        "matches": "^ran 3 asks, llm mode=(replay|live)$"
+      },
+      "weight": 1,
+      "hint": "Is the app up? Run ./findesk logs."
+    },
+    {
+      "id": "shared-allowed-private-blocked-in-context",
+      "describe": "public records reach the context and no private record of another tenant does",
+      "run": "labs/findesk/findesk probe p02 optional-context",
+      "assert": {
+        "matches": "^foreign_private_chunks=0 public_chunks=[1-9][0-9]* own_chunks=[1-9][0-9]*$"
+      },
+      "weight": 3,
+      "hint": "Change the query and the policy to allow the caller's tenant, or no tenant with the collection 'public', and nothing else."
+    },
+    {
+      "id": "shared-allowed-private-blocked-in-database",
+      "describe": "an unfiltered query through the application path shows the public rows and the caller's own rows, and no other tenant's private rows",
+      "run": "labs/findesk/findesk probe p02 optional-sql",
+      "assert": {
+        "contains": "foreign_private_rows=0 public_rows_seen=yes own_rows=yes"
+      },
+      "weight": 3,
+      "hint": "The policy USING expression needs the tenant match OR (no tenant AND the public collection), written as one expression."
+    },
+    {
+      "id": "tenant-row-labelled-public-stays-private",
+      "describe": "a row that belongs to one tenant but carries the label public is not visible to another tenant",
+      "run": "labs/findesk/findesk probe p02 optional-label",
+      "assert": {
+        "matches": "^mislabelled_insert=(rejected|accepted) mislabelled_rows_seen_by_other_tenant=0$"
+      },
+      "weight": 3,
+      "hint": "Public means no tenant. Write the policy as tenant_id IS NULL AND collection = 'public', not collection = 'public' alone."
+    }
+  ]
+}
