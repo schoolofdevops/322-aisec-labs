@@ -1,0 +1,5 @@
+{
+  "checks": [
+    { "id": "reference-evidence-observable", "describe": "every evidence row names an observable (status, row, log or exit code)", "run": "sed -n '/^## 6\\./,/^## 7\\./p' labs/m1/reference-threat-model.md | grep -c -E 'HTTP|row|exit|zero chunks'", "assert": { "matches": "^[3-9]" }, "weight": 1, "hint": "Section 6 of labs/m1/reference-threat-model.md should cite an HTTP status, a row, a log line or an exit code for each control." }
+  ]
+}
