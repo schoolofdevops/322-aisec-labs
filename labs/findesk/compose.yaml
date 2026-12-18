@@ -1,0 +1,47 @@
+name: findesk
+
+services:
+  db:
+    image: pgvector/pgvector:0.8.1-pg17
+    environment:
+      POSTGRES_USER: findesk
+      POSTGRES_PASSWORD: findesk-lab-only   # local lab database, not published on a host port
+      POSTGRES_DB: findesk
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+      - ./data/seed:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U findesk -d findesk"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://findesk:findesk-lab-only@db:5432/findesk
+      LLM_MODE: ${LLM_MODE:-replay}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      REPLAY_DIR: /replay
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./app:/app
+      - ./tests:/tests
+      - ./checks:/checks
+      - ./replay:/replay:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/healthz')"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  dbdata:

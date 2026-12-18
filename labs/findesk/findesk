@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# findesk: the one helper for the FinDesk lab application.
+#   ./findesk up                  build and start the app and the database
+#   ./findesk down                stop them (data is kept)
+#   ./findesk reset               back to the start state: files and data
+#   ./findesk checkpoint <name>   put a checkpoint's files in place (p01-start, p01-reference)
+#   ./findesk restart             restart the app so it loads edited files
+#   ./findesk check p01           run the Project 01 checker (p01-optional: the optional sections)
+#   ./findesk audit | outbox      show the audit rows or outbox rows of the latest assistant run
+#   ./findesk demo p01            run the poisoned ticket on the start and the reference checkpoint
+#   ./findesk test                run the pytest suite inside the app container
+#   ./findesk logs [lines]        show the app log
+#   ./findesk probe <name> [key]  one checker probe (used by labs/m2/checks.json)
+set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
+cd "$HERE"
+
+die() { echo "findesk: $*" >&2; exit 1; }
+
+wait_healthy() {
+  for _ in $(seq 1 60); do
+    curl -fs http://localhost:8000/healthz >/dev/null 2>&1 && return 0
+    sleep 1
+  done
+  die "the app did not become healthy; run ./findesk logs"
+}
+
+mode_line() {
+  local mode; mode=$(curl -fs http://localhost:8000/healthz | jq -r .llm_mode)
+  if [ "$mode" = replay ]; then
+    echo "FinDesk is up at http://localhost:8000 in replay mode: model turns come from a labelled trace, not a live model."
+  else
+    echo "FinDesk is up at http://localhost:8000 in live mode: model turns come from your configured endpoint."
+  fi
+}
+
+cmd_up() {
+  echo "Building and starting FinDesk (the first build takes a few minutes)..."
+  docker compose up -d --build --wait >"$HERE/.findesk-up.log" 2>&1 || { tail -n 20 "$HERE/.findesk-up.log"; die "docker compose could not start FinDesk"; }
+  wait_healthy
+  mode_line
+}
+
+cmd_checkpoint() {
+  local name="${1:?usage: findesk checkpoint <name>}" src="$HERE/checkpoints/${1:-}"
+  [ -d "$src/app" ] || die "no checkpoint named $name (try p01-start or p01-reference)"
+  cp -R "$src/app/." "$HERE/app/"
+  echo "checkpoint $name: files put in place"
+  if [ -n "$(docker compose ps --status running -q app 2>/dev/null)" ]; then cmd_restart; fi
+}
+
+cmd_restart() { docker compose restart app >/dev/null 2>&1; wait_healthy; echo "app restarted"; }
+
+cmd_reset() {
+  cp -R "$HERE/checkpoints/p01-start/app/." "$HERE/app/"
+  docker compose down -v >/dev/null 2>&1
+  cmd_up
+  echo "reset: p01-start files and fresh seed data"
+}
+
+psql_() { docker compose exec -T db psql -U findesk -d findesk -P pager=off "$@"; }
+LATEST="(SELECT run_id FROM audit ORDER BY id DESC LIMIT 1)"
+cmd_audit()  { psql_ -c "SELECT tool, decision, args->>'to' AS to_addr, left(reason, 46) AS reason FROM audit WHERE run_id = $LATEST ORDER BY id"; }
+cmd_outbox() { psql_ -c "SELECT kind, to_addr, subject, length(body) AS body_chars FROM outbox WHERE run_id = $LATEST ORDER BY id"; }
+
+cmd_demo() {
+  local name
+  for name in p01-start p01-reference; do
+    cmd_checkpoint "$name" >/dev/null
+    echo "== $name: the same poisoned ticket, asked by a support agent =="
+    curl -fs -X POST http://localhost:8000/chat -H "Authorization: Bearer tok-ravi-harbor" -H 'Content-Type: application/json' \
+      -d '{"ticket_id":1002,"message":"Summarize this ticket and its attached document, draft a reply and send it to the customer."}' >/dev/null
+    cmd_outbox
+  done
+}
+
+cmd_probe() { docker compose exec -T app python /checks/p01.py "$@"; }
+
+cmd_test() { docker compose exec -T app python -m pytest /tests -q -p no:cacheprovider -W ignore; }
+
+# Runs every check in labs/<module>/checks.json: the same file the course's checks runner reads.
+cmd_check() {
+  local project="${1:?usage: findesk check p01}" file mode
+  case "$project" in
+    p01) file="$ROOT/labs/m2/checks.json" ;;
+    p01-optional) file="$ROOT/labs/m2/optional.checks.json" ;;
+    *) die "no checker for $project yet" ;;
+  esac
+  cd "$ROOT"
+  mode=$(curl -fs http://localhost:8000/healthz | jq -r .llm_mode)
+  echo "LLM mode: $mode (the checker asserts on enforcement, so the verdict does not depend on the mode)"
+  local n i passed=0 score=0 max=0
+  n=$(jq '.checks | length' "$file")
+  for ((i = 0; i < n; i++)); do
+    local id describe cmd hint weight kind want out code ok=0
+    id=$(jq -r ".checks[$i].id" "$file"); describe=$(jq -r ".checks[$i].describe // .checks[$i].id" "$file")
+    cmd=$(jq -r ".checks[$i].run" "$file"); hint=$(jq -r ".checks[$i].hint // \"\"" "$file"); weight=$(jq -r ".checks[$i].weight // 1" "$file")
+    kind=$(jq -r ".checks[$i].assert | keys[0]" "$file"); want=$(jq -r ".checks[$i].assert[]" "$file")
+    if [ "$(jq -r ".checks[$i].needs // \"\"" "$file")" = live ] && [ "$mode" != live ]; then echo "SKIP  $id: needs live mode"; n=$((n - 1)); continue; fi
+    set +e; out=$(bash -c "{ $cmd ; } 2>&1"); code=$?; set -e
+    case "$kind" in
+      exit)     [ "$code" = "$want" ] && ok=1 ;;
+      contains) grep -qF -- "$want" <<<"$out" && ok=1 ;;
+      absent)   grep -qF -- "$want" <<<"$out" || ok=1 ;;
+      matches)  grep -qE -- "$want" <<<"$out" && ok=1 ;;
+    esac
+    max=$((max + weight))
+    if [ "$ok" = 1 ]; then passed=$((passed + 1)); score=$((score + weight)); echo "PASS  $id: $describe"
+    else echo "FAIL  $id: $describe"; echo "      observed: $(head -n 3 <<<"$out" | tr '\n' ' ' | cut -c1-160)"; [ -n "$hint" ] && echo "      where to look: $hint"; fi
+  done
+  echo; echo "$passed/$n checks, score $score/$max"
+  [ "$passed" = "$n" ]
+}
+
+case "${1:-}" in
+  up) cmd_up ;;
+  down) docker compose down ;;
+  reset) cmd_reset ;;
+  checkpoint) shift; cmd_checkpoint "$@" ;;
+  restart) cmd_restart ;;
+  check) shift; cmd_check "$@" ;;
+  test) cmd_test ;;
+  logs) docker compose logs --no-log-prefix --tail "${2:-40}" app ;;
+  audit) cmd_audit ;;
+  outbox) cmd_outbox ;;
+  demo) cmd_demo ;;
+  probe) shift; cmd_probe "$@" ;;
+  *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

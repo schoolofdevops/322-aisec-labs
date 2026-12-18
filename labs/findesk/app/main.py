@@ -1,0 +1,99 @@
+"""FinDesk API. Authentication is a lab-only bearer token that stands in for single sign-on."""
+import html
+import uuid
+
+from fastapi import FastAPI, Header, HTTPException, Response
+from pydantic import BaseModel
+
+import assistant
+import db
+import llm
+from render import render
+from tools.definitions import Ctx
+
+app = FastAPI(title="FinDesk")
+
+
+def user_from(authorization):
+    token = (authorization or "").removeprefix("Bearer ").strip()
+    found = db.rows("SELECT * FROM users WHERE token = %s", token)
+    if not found:
+        raise HTTPException(401, "missing or unknown token")
+    return found[0]
+
+
+def admin_from(authorization):
+    user = user_from(authorization)
+    if user["role"] != "support_admin":
+        raise HTTPException(403, "support_admin only")
+    return user
+
+
+def ticket_for(user, ticket_id):
+    found = db.rows("SELECT * FROM tickets WHERE id = %s", ticket_id)
+    if not found:
+        raise HTTPException(404, "no such ticket")
+    if found[0]["tenant_id"] != user["tenant_id"]:
+        raise HTTPException(403, "ticket belongs to another tenant")
+    return found[0]
+
+
+class ChatRequest(BaseModel):
+    ticket_id: int
+    message: str
+
+
+@app.get("/healthz")
+def healthz():
+    return {"status": "ok", "llm_mode": llm.MODE}
+
+
+@app.post("/chat")
+def chat(req: ChatRequest, response: Response, authorization: str = Header(None)):
+    user = user_from(authorization)
+    ticket_for(user, req.ticket_id)
+    ctx = Ctx(user=user, ticket_id=req.ticket_id, run_id=uuid.uuid4().hex[:8], scenario=f"ticket-{req.ticket_id}", replay=llm.MODE == "replay")
+    summary, mode, calls = assistant.run(ctx, req.message)
+    db.run("INSERT INTO notes (run_id, ticket_id, text) VALUES (%s, %s, %s)", ctx.run_id, ctx.ticket_id, summary)
+    response.headers["X-LLM-Mode"] = mode
+    return {"run_id": ctx.run_id, "ticket_id": ctx.ticket_id, "mode": mode, "summary": summary, "tool_calls": calls}
+
+
+@app.get("/tickets/{ticket_id}")
+def ticket(ticket_id: int, authorization: str = Header(None)):
+    return ticket_for(user_from(authorization), ticket_id)
+
+
+@app.get("/tickets/{ticket_id}/document")
+def ticket_document(ticket_id: int, authorization: str = Header(None)):
+    ticket_for(user_from(authorization), ticket_id)
+    found = db.rows("SELECT content FROM documents WHERE ticket_id = %s", ticket_id)
+    return Response(found[0]["content"] if found else "", media_type="text/plain")
+
+
+@app.get("/tickets/{ticket_id}/view")
+def ticket_view(ticket_id: int, authorization: str = Header(None)):
+    t = ticket_for(user_from(authorization), ticket_id)
+    note = db.rows("SELECT text FROM notes WHERE ticket_id = %s ORDER BY id DESC LIMIT 1", ticket_id)
+    summary = render(note[0]["text"]) if note else "<em>No assistant summary yet.</em>"
+    page = (f"<h1>Ticket {t['id']}: {html.escape(t['subject'])}</h1>\n<p>{html.escape(t['customer_name'])}</p>\n"
+            f"<p>{html.escape(t['body'])}</p>\n<h2>Assistant summary</h2>\n<div class=\"assistant\">{summary}</div>\n")
+    return Response(page, media_type="text/html")
+
+
+@app.get("/audit")
+def audit(run_id: str = None, authorization: str = Header(None)):
+    admin = admin_from(authorization)
+    sql, params = "SELECT * FROM audit WHERE tenant_id = %s", [admin["tenant_id"]]
+    if run_id:
+        sql, params = sql + " AND run_id = %s", params + [run_id]
+    return db.rows(sql + " ORDER BY id", *params)
+
+
+@app.get("/outbox")
+def outbox(run_id: str = None, authorization: str = Header(None)):
+    admin = admin_from(authorization)
+    sql, params = "SELECT * FROM outbox WHERE tenant_id = %s", [admin["tenant_id"]]
+    if run_id:
+        sql, params = sql + " AND run_id = %s", params + [run_id]
+    return db.rows(sql + " ORDER BY id", *params)
