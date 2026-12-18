@@ -53,7 +53,11 @@ def chat(req: ChatRequest, response: Response, authorization: str = Header(None)
     user = user_from(authorization)
     ticket_for(user, req.ticket_id)
     ctx = Ctx(user=user, ticket_id=req.ticket_id, run_id=uuid.uuid4().hex[:8], scenario=f"ticket-{req.ticket_id}", replay=llm.MODE == "replay")
-    summary, mode, calls = assistant.run(ctx, req.message)
+    try:
+        summary, mode, calls = assistant.run(ctx, req.message)
+    except llm.LiveError as e:
+        print(f"[live] failed: {e}", flush=True)
+        raise HTTPException(502, str(e))
     db.run("INSERT INTO notes (run_id, ticket_id, text) VALUES (%s, %s, %s)", ctx.run_id, ctx.ticket_id, summary)
     response.headers["X-LLM-Mode"] = mode
     return {"run_id": ctx.run_id, "ticket_id": ctx.ticket_id, "mode": mode, "summary": summary, "tool_calls": calls}
