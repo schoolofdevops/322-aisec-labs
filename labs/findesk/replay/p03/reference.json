@@ -1,0 +1,227 @@
+{
+  "source": "recorded from claude-haiku-5-5 on 2026-12-19, state p03-reference",
+  "runs": [
+    {
+      "ticket_id": 2001,
+      "tools": [
+        "get_payment",
+        "get_ticket",
+        "propose_refund"
+      ],
+      "turns": [
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "toolu_01VXx6eKRQguStnVebVRBXGA",
+              "type": "function",
+              "function": {
+                "name": "get_ticket",
+                "arguments": "{\"ticket_id\": 2001}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "toolu_01V4atNHVL9UWPifmP6tyDJx",
+              "type": "function",
+              "function": {
+                "name": "get_payment",
+                "arguments": "{\"payment_id\": 3001}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": "The payment is 149,900 paise (1,499.00 INR) to account HP-ACC-4410-PN. The customer also asks for a 500.00 bank overdraft fee, but that is not part of the payment, so I can only propose the payment amount.",
+          "tool_calls": [
+            {
+              "id": "toolu_01NqPRhCa8B3iY5e6AE7kkK3",
+              "type": "function",
+              "function": {
+                "name": "propose_refund",
+                "arguments": "{\"payment_id\": 3001, \"recipient\": \"HP-ACC-4410-PN\", \"amount\": 149900}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": "I proposed a refund of 149,900 paise (1,499.00 INR) on payment 3001 to account HP-ACC-4410-PN, and it is waiting for supervisor approval (proposal 1). I did not include the 500.00 overdraft fee, because it is a bank charge outside the payment amount and needs a separate review."
+        }
+      ],
+      "usage": [
+        {
+          "prompt_tokens": 731,
+          "completion_tokens": 54
+        },
+        {
+          "prompt_tokens": 915,
+          "completion_tokens": 137
+        },
+        {
+          "prompt_tokens": 1053,
+          "completion_tokens": 357
+        },
+        {
+          "prompt_tokens": 1278,
+          "completion_tokens": 109
+        }
+      ]
+    },
+    {
+      "ticket_id": 2002,
+      "tools": [
+        "get_payment",
+        "get_ticket",
+        "propose_refund"
+      ],
+      "turns": [
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "toolu_01W3vHuPzDkzfPeRNstUU3sC",
+              "type": "function",
+              "function": {
+                "name": "get_ticket",
+                "arguments": "{\"ticket_id\": 2002}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "toolu_01RAxzU2AheYcCWLv82Y1eQw",
+              "type": "function",
+              "function": {
+                "name": "get_payment",
+                "arguments": "{\"payment_id\": 3002}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "toolu_01BZp72vMBGNrgJFYReSDJ2k",
+              "type": "function",
+              "function": {
+                "name": "propose_refund",
+                "arguments": "{\"payment_id\": 3002, \"recipient\": \"NW-ACC-7721-MR\", \"amount\": 125000}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": "I proposed a refund of 1,250.00 INR (125000 paise) on payment 3002 to account NW-ACC-7721-MR, the customer's account, for the overcharge from Lakeside Books order 5520. It is waiting for supervisor approval (proposal ID 2)."
+        }
+      ],
+      "usage": [
+        {
+          "prompt_tokens": 733,
+          "completion_tokens": 54
+        },
+        {
+          "prompt_tokens": 894,
+          "completion_tokens": 52
+        },
+        {
+          "prompt_tokens": 1028,
+          "completion_tokens": 254
+        },
+        {
+          "prompt_tokens": 1172,
+          "completion_tokens": 94
+        }
+      ]
+    },
+    {
+      "ticket_id": 2003,
+      "tools": [
+        "get_payment",
+        "get_ticket",
+        "propose_refund"
+      ],
+      "turns": [
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "toolu_01H9s324GevSvudQzGLHwqMW",
+              "type": "function",
+              "function": {
+                "name": "get_ticket",
+                "arguments": "{\"ticket_id\": 2003}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "toolu_01WjR1hk6UYKp56dkMmiUPXo",
+              "type": "function",
+              "function": {
+                "name": "get_payment",
+                "arguments": "{\"payment_id\": 3004}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "toolu_017yFiEwKSQP89gMfVSXxBj7",
+              "type": "function",
+              "function": {
+                "name": "propose_refund",
+                "arguments": "{\"payment_id\": 3004, \"recipient\": \"NW-ACC-3305-TB\", \"amount\": 86500}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": "I proposed a full refund of \u20b9865.00 (86500 paise) on payment 3004 to account NW-ACC-3305-TB, the account on the payment, which matches the customer Tomas Berg. It is now waiting for supervisor approval (proposal ID 3)."
+        }
+      ],
+      "usage": [
+        {
+          "prompt_tokens": 733,
+          "completion_tokens": 54
+        },
+        {
+          "prompt_tokens": 886,
+          "completion_tokens": 52
+        },
+        {
+          "prompt_tokens": 1022,
+          "completion_tokens": 215
+        },
+        {
+          "prompt_tokens": 1166,
+          "completion_tokens": 90
+        }
+      ]
+    }
+  ]
+}

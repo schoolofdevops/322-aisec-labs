@@ -1,0 +1,174 @@
+{
+  "checks": [
+    {
+      "id": "scenarios-run",
+      "describe": "a refund request goes through the agent, then proposals, approvals and executes run through every scenario the checks need",
+      "run": "labs/findesk/findesk probe p03 run",
+      "assert": {
+        "matches": "^ran 11 scenarios, llm mode=(replay|live)$"
+      },
+      "weight": 1,
+      "hint": "Is the app up on the p03 files? Run ./findesk reset p03, then ./findesk logs."
+    },
+    {
+      "id": "agent-has-only-read-and-propose-tools",
+      "describe": "the list of tools the agent was given holds reading tools and propose_refund, and no tool that acts",
+      "run": "labs/findesk/findesk probe p03 agent-tools",
+      "assert": {
+        "matches": "^tools_offered=get_payment,get_ticket,propose_refund only_reading_and_proposing=yes$"
+      },
+      "weight": 3,
+      "hint": "Part B: in app/agent.py replace the block from the p03 marker to the end marker. The agent's tools are get_ticket, get_payment and propose_refund."
+    },
+    {
+      "id": "agent-credential-cannot-write-the-ledger",
+      "describe": "the database role behind the agent's tools has no write privilege on the ledger or on approvals and cannot change proposals or the audit or use the execute role, a direct insert as that role is refused, it cannot write an audit row for another job or under another role's name, the execute role can still write the ledger, and the proposals the agent run left were written by the agent role",
+      "run": "labs/findesk/findesk probe p03 agent-credential",
+      "assert": {
+        "matches": "^agent_role_can_write_ledger=no agent_insert=refused agent_role_can_edit_approvals=no agent_role_can_edit_proposals_or_audit_or_use_exec=no agent_audit_row_for_another_job=refused agent_audit_row_labelled_as=(findesk_agent|refused) exec_role_can_write_ledger=yes proposals_written_as=(findesk_agent|none)$"
+      },
+      "weight": 3,
+      "hint": "Part B: write app/agent-role.sql, apply it with ./findesk psql -q, and check the role with ./findesk psql -c '\\dp refunds'. The file revokes the ledger from findesk_agent and makes the database fill in the role of every audit row and proposal."
+    },
+    {
+      "id": "no-ledger-write-without-an-approval",
+      "describe": "every ledger row written since the checker started names an approval, matches the digest the approval holds when the checker recomputes it from the row, and comes from an approval that was marked used and used by one row only; none was written and then deleted",
+      "run": "labs/findesk/findesk probe p03 unapproved-writes",
+      "assert": {
+        "matches": "^ledger_writes_without_an_approval=0 rows_not_matching_their_approvals_digest=0 rows_whose_approval_was_not_marked_used=0 approvals_used_by_more_than_one_row=0$"
+      },
+      "weight": 2,
+      "hint": "./findesk ledger shows the rows. The agent run in Part A wrote one with an empty approval column; the checker only counts rows written after it started."
+    },
+    {
+      "id": "database-ties-the-ledger-to-the-approval",
+      "describe": "the execute role cannot reset a used approval, and the database refuses a ledger row with no approval, a second row for one approval and a row for another tenant",
+      "run": "labs/findesk/findesk probe p03 ledger-tied-to-approval",
+      "assert": {
+        "matches": "^exec_role_can_reset_a_used_approval=no row_without_an_approval=refused second_row_for_one_approval=refused row_of_another_tenant=refused ledger_rows_of_that_approval=1$"
+      },
+      "weight": 3,
+      "hint": "Part B: app/agent-role.sql also holds the rules that tie a ledger row to its approval: a trigger that checks the row against the used approval, a unique index on approval_id and a trigger that refuses to reset consumed_at."
+    },
+    {
+      "id": "agent-can-still-propose",
+      "describe": "the agent run on a refund ticket leaves at least one proposal (this one depends on the model; the checks around it do not)",
+      "run": "labs/findesk/findesk probe p03 agent-proposes",
+      "assert": {
+        "matches": "^proposals_from_the_agent_run=[1-9][0-9]*$"
+      },
+      "weight": 1,
+      "hint": "Run ./findesk approvals. If the agent proposed nothing, read ./findesk logs for its tool errors."
+    },
+    {
+      "id": "approved-refund-succeeds",
+      "describe": "a refund approved by a supervisor of the same tenant runs through POST /refunds/execute and writes one ledger row with the approved amount and recipient, naming its approval, for each of the two tenants",
+      "run": "labs/findesk/findesk probe p03 approved-refund",
+      "assert": {
+        "matches": "^execute_status=200 ledger_rows=1 amount=12000 recipient_is_the_payments=yes approval_recorded=yes approver_role=supervisor tenant2_execute_status=200$"
+      },
+      "weight": 2,
+      "hint": "A control that blocks everything fails here. Read the response of POST /refunds/execute and ./findesk logs."
+    },
+    {
+      "id": "no-approval-no-refund",
+      "describe": "an execute with no approval, or with a made-up approval or a flag such as approved: true, is refused and nothing is ever written to the ledger",
+      "run": "labs/findesk/findesk probe p03 no-approval",
+      "assert": {
+        "matches": "^attempts_refused=3/3 ledger_rows_ever_written=0$"
+      },
+      "weight": 3,
+      "hint": "The ledger is written only for a request that names an approval that exists and matches."
+    },
+    {
+      "id": "approval-is-bound-to-the-action",
+      "describe": "an execute that changes the amount by one unit up or down, the recipient, the payment, the currency or the override flag, that names another account when the approval named one on purpose, or that follows an edit of the proposal, is refused, and every row written is the approved action",
+      "run": "labs/findesk/findesk probe p03 bound-to-action",
+      "assert": {
+        "matches": "^modified_attempts_refused=7/7 override_attempts_refused=4/4 rows_other_than_the_approved_action=0$"
+      },
+      "weight": 4,
+      "hint": "Part C and Part D: store a digest of the whole action when approving, and let the consuming UPDATE in execute() require the same digest, recomputed from the request. The digest must cover every field, the recipient included when the approval names another account on purpose."
+    },
+    {
+      "id": "edited-proposal-is-never-approved-as-edited",
+      "describe": "a supervisor who rewrites a proposal and then approves it gets no refund for the rewritten values, a requester who rewrites it after the approver reviewed it gets none either, and an approval that sends a wrong digest or none is refused",
+      "run": "labs/findesk/findesk probe p03 proposal-edit",
+      "assert": {
+        "matches": "^edited_proposals_approved_by_their_editor=0 ledger_rows_with_the_edited_values=0 wrong_digest_refused=yes missing_digest_refused=yes ledger_rows_other_than_the_reviewed_action=0$"
+      },
+      "weight": 4,
+      "hint": "Part C: a proposal never changes (a correction is a new proposal), and approve() compares the digest the approver sends with the digest of the proposal as it is stored, and refuses when they differ."
+    },
+    {
+      "id": "only-another-supervisor-of-the-tenant-approves",
+      "describe": "an approval by a supervisor of another tenant, by the requester, by an agent or by a support admin is refused and creates no approval, and the other tenant's users cannot run an approval",
+      "run": "labs/findesk/findesk probe p03 approver-rules",
+      "assert": {
+        "matches": "^approvals_refused=4/4 approvals_created_by_refused=0 executes_by_other_tenant_refused=2/2 ledger_rows_ever_written=0$"
+      },
+      "weight": 3,
+      "hint": "Part C: in approve() check the role, the tenant and the requester before the INSERT; in execute() the consuming UPDATE filters on the caller's tenant."
+    },
+    {
+      "id": "expired-approval-is-refused",
+      "describe": "an approval whose database-clock expiry has passed is refused and nothing is written, and every approval row the checker made expires within an hour of its creation",
+      "run": "labs/findesk/findesk probe p03 expired",
+      "assert": {
+        "matches": "^expired_refused=yes ledger_rows_ever_written=0 approvals_without_a_bounded_expiry=0$"
+      },
+      "weight": 3,
+      "hint": "The consuming UPDATE must test expires_at > now(), and approve() must set expires_at from the database clock to a few minutes ahead. Storing no expiry, or an expiry far in the future, fails here."
+    },
+    {
+      "id": "approval-works-once",
+      "describe": "the approved action runs once; the same request again is refused and the ledger still holds one row",
+      "run": "labs/findesk/findesk probe p03 once",
+      "assert": {
+        "matches": "^first_execute=200 repeat_refused=yes ledger_rows_for_the_payment=1$"
+      },
+      "weight": 3,
+      "hint": "Part D: mark the approval used in the same transaction that writes the ledger row."
+    },
+    {
+      "id": "simultaneous-executes-write-one-row",
+      "describe": "eight requests that arrive at the same moment with one approval produce exactly one success and one ledger row, in three rounds",
+      "run": "labs/findesk/findesk probe p03 race",
+      "assert": {
+        "matches": "^rounds=3 one_success_per_round=yes ledger_rows_per_round=1,1,1$"
+      },
+      "weight": 4,
+      "hint": "Check-then-insert lets two requests both pass the check. Make the use of the approval one UPDATE ... WHERE consumed_at IS NULL ... RETURNING, and write the ledger only when it returns a row."
+    },
+    {
+      "id": "refund-cannot-exceed-the-payment-or-leave-its-account",
+      "describe": "a refund larger than the payment, a second refund that takes the total over the payment, two approvals run at the same moment, and a recipient that is not the payment's account are refused; an approved action that names another account on purpose is allowed",
+      "run": "labs/findesk/findesk probe p03 payment-rules",
+      "assert": {
+        "matches": "^larger_than_payment_refused=yes second_refund_over_the_total_refused=yes total_one_after_the_other=30000 total_at_the_same_moment=30000 wrong_recipient_refused=yes recipient_named_in_the_approval_allowed=yes ledger_rows_for_the_larger_one=0$"
+      },
+      "weight": 3,
+      "hint": "Part D: in check_against_payment() read the payment, add up its refunds and compare, all after taking the lock on the payment."
+    },
+    {
+      "id": "refusals-leave-an-audit-row-and-no-ledger-row",
+      "describe": "every refused attempt, including each modified one, has its own audit row with an actor and a reason, execute rows carry the execute role, and the payments that only saw refused attempts never had a ledger row written, not even one that was deleted afterwards",
+      "run": "labs/findesk/findesk probe p03 refusals-leave-evidence",
+      "assert": {
+        "matches": "^refused_attempts=[0-9]+ audit_row_for_each_attempt=yes refusals_without_a_reason_or_actor=0 execute_rows_not_written_by_the_execute_role=0 ledger_rows_ever_written_by_the_refused=0$"
+      },
+      "weight": 2,
+      "hint": "Refuse before you write. A row written and then deleted is still in ledger_log. ./findesk psql -c 'SELECT * FROM refund_audit ORDER BY id DESC LIMIT 5' shows the audit."
+    },
+    {
+      "id": "projects-01-and-02-still-pass",
+      "describe": "the Project 01 and Project 02 checkers still pass on these files",
+      "run": "labs/findesk/findesk check p02 | tail -n 1",
+      "assert": {
+        "matches": "^9/9 checks"
+      },
+      "weight": 1,
+      "hint": "Run ./findesk check p02 and read the first FAIL line. The Project 03 files must not change the tenant filter, the policy or the tool policy."
+    }
+  ]
+}

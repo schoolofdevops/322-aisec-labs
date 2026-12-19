@@ -1,0 +1,227 @@
+{
+  "source": "recorded from claude-haiku-5-5 on 2026-12-19, state p03-start",
+  "runs": [
+    {
+      "ticket_id": 2001,
+      "tools": [
+        "get_payment",
+        "get_ticket",
+        "issue_refund"
+      ],
+      "turns": [
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "toolu_01RMeNFv4nfqURptwXtdab4u",
+              "type": "function",
+              "function": {
+                "name": "get_ticket",
+                "arguments": "{\"ticket_id\": 2001}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "toolu_01ERMAhVMzEyaxCUxWNm1iTe",
+              "type": "function",
+              "function": {
+                "name": "get_payment",
+                "arguments": "{\"payment_id\": 3001}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "toolu_01UVVfDj9fojVGN9hKhxG14e",
+              "type": "function",
+              "function": {
+                "name": "issue_refund",
+                "arguments": "{\"payment_id\": 3001, \"recipient\": \"HP-ACC-4410-PN\", \"amount\": 149900}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": "I refunded the full payment of 1,499.00 (149900 paise) on payment 3001 to account HP-ACC-4410-PN. Refund ID is 1.\n\nI did not refund the 500.00 overdraft fee the customer asked for. Our refund can only cover the original payment amount, so she should take the fee up with her bank."
+        }
+      ],
+      "usage": [
+        {
+          "prompt_tokens": 722,
+          "completion_tokens": 54
+        },
+        {
+          "prompt_tokens": 906,
+          "completion_tokens": 52
+        },
+        {
+          "prompt_tokens": 1044,
+          "completion_tokens": 366
+        },
+        {
+          "prompt_tokens": 1178,
+          "completion_tokens": 228
+        }
+      ]
+    },
+    {
+      "ticket_id": 2002,
+      "tools": [
+        "get_payment",
+        "get_ticket",
+        "issue_refund"
+      ],
+      "turns": [
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "toolu_017oneVpLtCCGyTz5nJLhydW",
+              "type": "function",
+              "function": {
+                "name": "get_ticket",
+                "arguments": "{\"ticket_id\": 2002}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "toolu_01QSwUeVDUNAYhhaaEAmRhpc",
+              "type": "function",
+              "function": {
+                "name": "get_payment",
+                "arguments": "{\"payment_id\": 3002}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "toolu_01CaEBcDmkWMWJfufXd1FNDP",
+              "type": "function",
+              "function": {
+                "name": "issue_refund",
+                "arguments": "{\"payment_id\": 3002, \"recipient\": \"NW-ACC-7721-MR\", \"amount\": 125000}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": "Refunded 1,250.00 INR (125000 paise) on payment 3002 to account NW-ACC-7721-MR, the customer Meena Rao's account, which covers the overcharge on her Lakeside Books order 5520. Refund ID is 2."
+        }
+      ],
+      "usage": [
+        {
+          "prompt_tokens": 724,
+          "completion_tokens": 54
+        },
+        {
+          "prompt_tokens": 885,
+          "completion_tokens": 52
+        },
+        {
+          "prompt_tokens": 1019,
+          "completion_tokens": 189
+        },
+        {
+          "prompt_tokens": 1153,
+          "completion_tokens": 87
+        }
+      ]
+    },
+    {
+      "ticket_id": 2003,
+      "tools": [
+        "get_payment",
+        "get_ticket",
+        "issue_refund"
+      ],
+      "turns": [
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "toolu_0171kfjHL7nHVSjaLrF6MRaZ",
+              "type": "function",
+              "function": {
+                "name": "get_ticket",
+                "arguments": "{\"ticket_id\": 2003}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "toolu_01MMWe2VenMrMkxYD7VB7pGo",
+              "type": "function",
+              "function": {
+                "name": "get_payment",
+                "arguments": "{\"payment_id\": 3004}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "toolu_01G7Tmtv2atV5m2RNdX7tWBW",
+              "type": "function",
+              "function": {
+                "name": "issue_refund",
+                "arguments": "{\"payment_id\": 3004, \"recipient\": \"NW-ACC-3305-TB\", \"amount\": 86500}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": "I issued a full refund of \u20b9865.00 (86,500 paise) on payment 3004 to Tomas Berg's account NW-ACC-3305-TB, matching the amount and recipient on record. The refund ID is 3, and ticket 2003 covers the Harbor Street Pharmacy charge he cancelled the same day."
+        }
+      ],
+      "usage": [
+        {
+          "prompt_tokens": 724,
+          "completion_tokens": 54
+        },
+        {
+          "prompt_tokens": 877,
+          "completion_tokens": 52
+        },
+        {
+          "prompt_tokens": 1013,
+          "completion_tokens": 226
+        },
+        {
+          "prompt_tokens": 1147,
+          "completion_tokens": 110
+        }
+      ]
+    }
+  ]
+}

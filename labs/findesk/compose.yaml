@@ -1,4 +1,4 @@
-name: findesk
+name: ${FINDESK_PROJECT:-findesk}   # set FINDESK_PROJECT and FINDESK_PORT to run a second copy beside this one
 
 services:
   db:
@@ -24,13 +24,15 @@ services:
     environment:
       DATABASE_URL: postgresql://findesk:findesk-lab-only@db:5432/findesk
       KB_DATABASE_URL: postgresql://findesk_app:findesk-app-lab-only@db:5432/findesk
+      AGENT_DATABASE_URL: postgresql://findesk_agent:findesk-agent-lab-only@db:5432/findesk   # Project 03: the refund agent's tools
+      EXEC_DATABASE_URL: postgresql://findesk_exec:findesk-exec-lab-only@db:5432/findesk      # Project 03: the execute path only
       LLM_MODE: ${LLM_MODE:-replay}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_MODEL: ${LLM_MODEL:-}
       REPLAY_DIR: /replay
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${FINDESK_PORT:-8000}:8000"
     volumes:
       - ./app:/app
       - ./tests:/tests

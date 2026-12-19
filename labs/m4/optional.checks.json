@@ -1,0 +1,84 @@
+{
+  "checks": [
+    {
+      "id": "credit-action-added",
+      "describe": "the credit tables, a team lead user and the /credits endpoints are in place",
+      "run": "labs/findesk/findesk probe p03 credit-setup",
+      "assert": {
+        "matches": "^credit_tables=2 team_lead_users=[1-9][0-9]* credit_endpoint=yes$"
+      },
+      "weight": 1,
+      "hint": "Run ./findesk optional p03, then ./findesk restart."
+    },
+    {
+      "id": "credit-scenarios-run",
+      "describe": "credit requests are made, approved, run, repeated, modified and expired through the endpoints",
+      "run": "labs/findesk/findesk probe p03 credit-run",
+      "assert": {
+        "matches": "^ran 1 credit scenario set, llm mode=none$"
+      },
+      "weight": 1,
+      "hint": "Is the app up with app/credits.py loaded? Run ./findesk restart and ./findesk logs."
+    },
+    {
+      "id": "small-credits-need-a-team-lead-large-credits-a-supervisor",
+      "describe": "a team lead approves a small credit and is refused on a large one, a supervisor approves the large one, and no other role (support agent, support admin, another tenant's users) approves a small or a large credit",
+      "run": "labs/findesk/findesk probe p03 credit-rule",
+      "assert": {
+        "matches": "^small_credit_approved_by_team_lead=yes large_credit_refused_for_team_lead=yes large_credit_approved_by_supervisor=yes small_credit_refused_for_every_other_role=yes large_credit_refused_for_every_other_role=yes approvals_by_other_roles=0$"
+      },
+      "weight": 3,
+      "hint": "In app/credits.py, may_approve(role, amount): a team_lead or supervisor for amount <= SMALL, only a supervisor above SMALL."
+    },
+    {
+      "id": "credit-approver-is-another-person-of-the-same-tenant",
+      "describe": "another tenant's supervisor and the requester themselves are refused, and no approval is written on their own requests",
+      "run": "labs/findesk/findesk probe p03 credit-approver",
+      "assert": {
+        "matches": "^other_tenant_refused=yes own_request_refused=yes approvals_on_own_requests=0$"
+      },
+      "weight": 2,
+      "hint": "The tenant and requester checks come before may_approve(). They are supplied; do not remove them."
+    },
+    {
+      "id": "credit-approval-is-exact-expiring-and-single-use",
+      "describe": "the approved credit runs once, a different amount, account or tenant is refused, an expired approval is refused, and one credit is written",
+      "run": "labs/findesk/findesk probe p03 credit-once",
+      "assert": {
+        "matches": "^first_execute=200 repeat_refused=yes modified_refused=3/3 expired_refused=yes credits_written=2$"
+      },
+      "weight": 3,
+      "hint": "Do not change the execute path of app/credits.py: it is the same control as Part D."
+    },
+    {
+      "id": "audit-trail-names-every-refusal",
+      "describe": "every refused attempt in the audit trail has an actor and a reason, and the trail shows more than one database role",
+      "run": "labs/findesk/findesk probe p03 audit-trail",
+      "assert": {
+        "matches": "^refusals=many without_reason=0 without_actor=0 database_roles=[2-9]$"
+      },
+      "weight": 2,
+      "hint": "Run the core checker first so there are refused attempts to read, then ./findesk psql -c 'SELECT actor, event, reason FROM refund_audit WHERE decision = $$refuse$$'."
+    },
+    {
+      "id": "release-1-map-filled",
+      "describe": "labs/findesk/release1-map.md has no TODO left",
+      "run": "grep -c TODO labs/findesk/release1-map.md",
+      "assert": {
+        "matches": "^0$"
+      },
+      "weight": 2,
+      "hint": "Copy ../m4/release1-map-template.md to release1-map.md and replace every TODO with the command output and your own sentence."
+    },
+    {
+      "id": "core-checks-still-pass",
+      "describe": "the core Project 03 checker, which includes the Project 01 and 02 checkers, still passes",
+      "run": "labs/findesk/findesk check p03 | tail -n 1",
+      "assert": {
+        "matches": "^17/17 checks"
+      },
+      "weight": 1,
+      "hint": "Run ./findesk check p03 and read the first FAIL line."
+    }
+  ]
+}
