@@ -1,54 +1,17 @@
 """FinDesk API. Authentication is a lab-only bearer token that stands in for single sign-on."""
 import html
 import uuid
-from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Header, HTTPException, Response
 from pydantic import BaseModel
 
-import agent
 import assistant
-import ask
 import db
-import embed
 import llm
-import refunds
 from render import render
 from tools.definitions import Ctx
 
-
-
-@asynccontextmanager
-async def lifespan(_):
-    print(f"[embed] {embed.ensure()} chunk(s) embedded at start-up", flush=True)      # the model is loaded from the image
-    yield
-
-
-app = FastAPI(title="FinDesk", lifespan=lifespan)
-app.include_router(ask.router)
-app.include_router(agent.router)
-app.include_router(refunds.router)
-try:
-    import credits                       # the optional account credit action of Project 03, present only after ./findesk optional p03
-    app.include_router(credits.router)
-except ModuleNotFoundError as e:
-    if e.name != "credits":
-        raise
-try:
-    import soc                           # Project 09: the alert triage assistant, present only on the p09 checkpoints
-    app.include_router(soc.router)
-except ModuleNotFoundError as e:
-    if e.name != "soc":
-        raise
-
-
-try:
-    import incident, ops                 # Project 10: incident response and the service API it happened in, present only on the p10 checkpoints
-    app.include_router(ops.router)
-    app.include_router(incident.router)
-except ModuleNotFoundError as e:
-    if e.name not in ("incident", "ops"):
-        raise
+app = FastAPI(title="FinDesk")
 
 
 def user_from(authorization):
@@ -138,13 +101,3 @@ def outbox(run_id: str = None, authorization: str = Header(None)):
     if run_id:
         sql, params = sql + " AND run_id = %s", params + [run_id]
     return db.rows(sql + " ORDER BY id", *params)
-
-import partner                          # Project 07: the partner refund API
-app.include_router(partner.router)
-
-import onboarding, claims, claims_partner, claims_tools  # Project 14: the onboarding modules of the third tenant
-for _m in (onboarding, claims, claims_partner, claims_tools):
-    app.include_router(_m.router)
-
-import mcp_remote                       # Project 04: the MCP endpoint at /mcp
-mcp_remote.attach(app)
