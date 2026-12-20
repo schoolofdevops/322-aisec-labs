@@ -1,0 +1,116 @@
+# Supplied by the lab, applied by ./findesk k8s up. Two pods in a second namespace stand for things outside the application:
+# the model provider's API (reached through the gateway) and "somewhere else on the network" (reached by nobody). A third listener runs on the node itself (end of the file).
+# No real model and no real internet host is involved, so the checks give the same result on a laptop with no connection.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: outside
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: model-api
+  namespace: outside
+  labels:
+    app: model-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: model-api
+  template:
+    metadata:
+      labels:
+        app: model-api
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: model
+          image: findesk-workload:1.0.0
+          imagePullPolicy: Never
+          env:
+            - name: ROLE
+              value: model
+          ports:
+            - containerPort: 8443
+          readinessProbe:
+            httpGet: {path: /healthz, port: 8443}
+            periodSeconds: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: model-api
+  namespace: outside
+spec:
+  selector:
+    app: model-api
+  ports:
+    - port: 8443
+      targetPort: 8443
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: elsewhere
+  namespace: outside
+  labels:
+    app: elsewhere
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: elsewhere
+  template:
+    metadata:
+      labels:
+        app: elsewhere
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: model
+          image: findesk-workload:1.0.0
+          imagePullPolicy: Never
+          env:
+            - name: ROLE
+              value: model
+          ports:
+            - containerPort: 8443
+          readinessProbe:
+            httpGet: {path: /healthz, port: 8443}
+            periodSeconds: 3
+---
+# A listener on the node itself (hostNetwork), standing for "a host outside the cluster": its address is the node's, which is in neither the pod range
+# nor the service range, and it answers with no internet. The checker dials it from every workload and expects every connection to be refused.
+# It accepts a connection and closes it: it serves nothing.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: host-listener
+  namespace: outside
+  labels:
+    app: host-listener
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: host-listener
+  template:
+    metadata:
+      labels:
+        app: host-listener
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      automountServiceAccountToken: false
+      containers:
+        - name: listener
+          image: findesk-workload:1.0.0
+          imagePullPolicy: Never
+          command:
+            - python
+            - -c
+            - "import socketserver; socketserver.ThreadingTCPServer(('0.0.0.0', 18444), socketserver.BaseRequestHandler).serve_forever()"
+          readinessProbe:
+            tcpSocket: {port: 18444}
+            periodSeconds: 3

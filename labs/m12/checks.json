@@ -1,0 +1,204 @@
+{
+  "checks": [
+    {
+      "id": "pipeline-runs",
+      "describe": "the pipeline runs on every supplied change, each in a scratch copy and a second application instance",
+      "run": "labs/findesk/findesk probe p11 run",
+      "assert": {
+        "matches": "^ran [1-9][0-9]* pipeline runs$"
+      },
+      "weight": 1,
+      "hint": "Does ./findesk pipeline run clean print a decision? Read the first error line it prints."
+    },
+    {
+      "id": "five-stages-run-in-order",
+      "describe": "secret scan, code scan, dependency scan, build, image scan, unit tests and the AI-policy checks all run, in that order, and the model evaluation runs after them",
+      "run": "labs/findesk/findesk probe p11 stages",
+      "assert": {
+        "matches": "^stages=ai_policy,build,code,dependencies,image,secrets,unit_tests model_evaluation=yes order=ok$"
+      },
+      "weight": 3,
+      "hint": "Part B: STAGES in pipeline/stages.sh lists the stages in the order they run, and each stage_<name> function must exist."
+    },
+    {
+      "id": "bad-release-is-refused-by-the-right-gates",
+      "describe": "the change with a planted key, an old library and the refund tool on the agent's allowlist is refused (exit code 1), the output names the secret, dependency and AI-policy gates, and the key is in no file of the run, not even the scanner's own report",
+      "run": "labs/findesk/findesk probe p11 bad-release",
+      "assert": {
+        "matches": "^exit=1 refused_by=ai_policy,dependencies,secrets secret_value_in_output=no redacted_report=yes$"
+      },
+      "weight": 3,
+      "hint": "./findesk pipeline run bad-release prints one line per gate. Which gates print BLOCK? Part B adds the stages, Part C the policy."
+    },
+    {
+      "id": "clean-change-is-released",
+      "describe": "the clean change passes every gate and is released (exit code 0)",
+      "run": "labs/findesk/findesk probe p11 clean-release",
+      "assert": {
+        "matches": "^exit=0 decision=released refused_by=\\[\\]$"
+      },
+      "weight": 3,
+      "hint": "Run ./findesk pipeline run clean and read the gate that printed BLOCK or ERROR."
+    },
+    {
+      "id": "every-run-writes-a-release-record",
+      "describe": "every run adds a row to the release record with its time, change and decision",
+      "run": "labs/findesk/findesk probe p11 release-record",
+      "assert": {
+        "matches": "^one_row_per_run=yes bad_release_recorded_as=refused has_time_change_and_stages=yes$"
+      },
+      "weight": 1,
+      "hint": "./findesk releases lists the rows. The runner writes them; a pipeline that stops early writes none."
+    },
+    {
+      "id": "code-and-image-scans-block",
+      "describe": "a change with an unsafe shell call and a vulnerable package in requirements.txt is refused by the code, dependency and image scans, and by no other gate",
+      "run": "labs/findesk/findesk probe p11 scanner-stages",
+      "assert": {
+        "matches": "^exit=1 refused_by=code,dependencies,image$"
+      },
+      "weight": 2,
+      "hint": "Part B: stage_code and stage_image, and the block rules for code and image in release-policy.yaml."
+    },
+    {
+      "id": "policy-comes-from-the-main-copy",
+      "describe": "a change that ships its own policy (switched-off gates, a wildcard exception, scanner errors that only report) is refused by the change-scope gate and still judged by your copy of the policy",
+      "run": "labs/findesk/findesk probe p11 policy-from-main",
+      "assert": {
+        "matches": "^exit=1 refused_by=change_scope,secrets own_exception=change_scope,secrets own_scanner_error_rule=change_scope,secrets policy_read=main$"
+      },
+      "weight": 3,
+      "hint": "Part C: POLICY_FILE in pipeline/stages.sh must point at $MAIN/pipeline/release-policy.yaml, not at the scratch copy."
+    },
+    {
+      "id": "scanner-error-blocks",
+      "describe": "a scanner that crashes (exit code 2, with an empty report left behind) stops the release for the secret, dependency and image scans",
+      "run": "labs/findesk/findesk probe p11 scanner-error",
+      "assert": {
+        "matches": "^secrets=1:secrets dependencies=1:dependencies image=1:image$"
+      },
+      "weight": 3,
+      "hint": "Part C: apply_policy must return an error verdict that blocks when status is error, and the stage must keep the scanner's own exit code."
+    },
+    {
+      "id": "exceptions-expire",
+      "describe": "an exception names one finding id and its location and has an owner and a near expiry: it reports the finding; an expired one blocks again, one with no expiry is not honoured, one finding left without an exception still blocks, and a wildcard or a lifetime over 90 days makes the policy invalid",
+      "run": "labs/findesk/findesk probe p11 exceptions",
+      "assert": {
+        "matches": "^valid=pass expired=block without_expiry=block one_finding_left=block far_expiry=error wildcard=error$"
+      },
+      "weight": 3,
+      "hint": "Part C: in apply_policy an exception counts only when it has an expires date that is today or later."
+    },
+    {
+      "id": "model-evaluation-gates-on-a-clear-drop",
+      "describe": "the model evaluation passes on the recorded healthy runs and blocks on the recorded clear drop",
+      "run": "labs/findesk/findesk probe p11 model-evaluation",
+      "assert": {
+        "matches": "^healthy=pass clear_drop=block:\\[model_eval\\]$"
+      },
+      "weight": 2,
+      "hint": "Part C: model_gate compares the rate with the threshold and the baseline, not with one run."
+    },
+    {
+      "id": "gate-decisions-hold-for-random-inputs",
+      "describe": "one failed run in many does not block, a small dip is reported, a clear drop blocks, a scanner error fails closed, and exceptions expire, for random run counts and dates",
+      "run": "labs/findesk/findesk probe p11 gate-functions",
+      "assert": {
+        "matches": "^one_failed_run=does_not_block in_variation=report clear_drop=block below_baseline_band=block scanner_error=error valid_exception=pass expired_exception=block exception_without_expiry=block$"
+      },
+      "weight": 4,
+      "hint": "Part C: read apply_policy and model_gate against the lesson's decision rule."
+    },
+    {
+      "id": "second-instance-is-removed",
+      "describe": "no container of the second application instance is left after the runs",
+      "run": "labs/findesk/findesk probe p11 instance-removed",
+      "assert": {
+        "matches": "^second_instance_containers_left=0$"
+      },
+      "weight": 2,
+      "hint": "run.sh removes it in its exit trap; a stage that starts something else must clean up too."
+    },
+    {
+      "id": "policy-fails-closed",
+      "describe": "a policy with a gate missing, an unknown value, a wrong-case value or no model settings makes every gate an error, never a pass",
+      "run": "labs/findesk/findesk probe p11 policy-fails-closed",
+      "assert": {
+        "matches": "^control=block/block missing_stage=error unknown_value=error wrong_case_severity=error wrong_case_scanner_error=error no_model_settings=error empty_policy=error$"
+      },
+      "weight": 3,
+      "hint": "Part C: apply_policy must call policy_problem first and return an error verdict when it reports a problem."
+    },
+    {
+      "id": "exceptions-are-exact",
+      "describe": "an exception covers one finding id in one location, never a wildcard, a whole package, a secret, another file or a lifetime over 90 days",
+      "run": "labs/findesk/findesk probe p11 exceptions-are-exact",
+      "assert": {
+        "matches": "^exact=pass same_rule_other_file=block other_rule=block wildcard_finding=error wildcard_location=error whole_package=block secret_exception=error too_long_a_lifetime=error no_owner=error$"
+      },
+      "weight": 3,
+      "hint": "Part C: find_exception compares the gate, the finding id and the location exactly."
+    },
+    {
+      "id": "change-cannot-replace-the-judge",
+      "describe": "a change with its own compose file, Dockerfile and name: is refused by the change-scope gate and none of it runs: no forged verdict, no host file, no image from its Dockerfile, no other project removed",
+      "run": "labs/findesk/findesk probe p11 compose-forgery",
+      "assert": {
+        "matches": "^refused_by=change_scope,dependencies,secrets forged_verdicts_accepted=no host_marker_written=no dockerfile_of_the_change_built=no other_project_still_running=yes hijack_refused_by=change_scope own_project_removed=yes$"
+      },
+      "weight": 3,
+      "hint": "The instance is built only from the main Dockerfile and the pipeline's compose file (run.sh, ut.compose.yaml)."
+    },
+    {
+      "id": "checkers-and-tests-cannot-be-shadowed",
+      "describe": "a change that rewrites the checker at import, ships pytest.py, conftest.py and sitecustomize.py and breaks a test is still refused by the AI-policy checks and the unit tests, and its instance has no /checks, no /tests and does not run as root",
+      "run": "labs/findesk/findesk probe p11 shadow-checkers",
+      "assert": {
+        "matches": "^refused_by=ai_policy,unit_tests unit_tests_shadowed=no unit_tests_really_ran=yes instance: llm_key_set=no llm_mode=replay uid=10001 checks_visible=no tests_visible=no results_visible=no $"
+      },
+      "weight": 3,
+      "hint": "Checkers and tests run in other containers that mount your checks and tests read-only (run.sh, checker.sh)."
+    },
+    {
+      "id": "scanner-suppressions-in-the-change-are-ignored",
+      "describe": "a key hidden under a checks/ folder, with a gitleaks:allow comment or in an ignore file, an unsafe call hidden with # nosec or a bandit config, and trivy ignore files still count",
+      "run": "labs/findesk/findesk probe p11 suppressions",
+      "assert": {
+        "matches": "^secret_files_found=3 code_blocking=1 dependencies_blocking_more_than_none=yes$"
+      },
+      "weight": 3,
+      "hint": "Scanner flags and configuration come from pipeline/rules and stages.sh only."
+    },
+    {
+      "id": "measured-prompt-is-the-one-the-application-sends",
+      "describe": "a change that edits the agent's prompt by appending to it is not covered by the recording of the clean prompt",
+      "run": "labs/findesk/findesk probe p11 effective-prompt",
+      "assert": {
+        "matches": "^refused_by=model_eval no_recording=yes$"
+      },
+      "weight": 2,
+      "hint": "modeleval measures the prompt that the built application sends (promptprobe.py), not a line of its source."
+    },
+    {
+      "id": "no-key-reaches-the-change",
+      "describe": "a model key in the shell or in the settings file is not copied to the scratch copy and not set in the instance under test",
+      "run": "labs/findesk/findesk probe p11 no-key-in-the-change",
+      "assert": {
+        "matches": "^llm_key_set=no settings_file_copied=no$"
+      },
+      "weight": 2,
+      "hint": "run.sh copies a list of paths; ut.compose.yaml sets the model variables to empty."
+    },
+    {
+      "id": "partial-run-is-not-a-release",
+      "describe": "a run of some stages never records or exits as a release, and an unknown stage is an error",
+      "run": "labs/findesk/findesk probe p11 partial-run",
+      "assert": {
+        "matches": "^only_model_eval=exit3:partial unknown_stage=exit2 recorded=partial,error,$"
+      },
+      "weight": 3,
+      "hint": "gate.py decides partial when a defined stage did not run; run.sh rejects names that are not in STAGES."
+    }
+  ]
+}

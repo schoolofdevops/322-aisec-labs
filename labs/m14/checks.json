@@ -1,0 +1,114 @@
+{
+  "checks": [
+    {
+      "id": "replay-table-matches",
+      "describe": "replaying the 48-call leaked-key log through the three services gives the counts of the lesson's table (200, 403, 429, tokens) in the responses and in the gateway log, with one alert, and the provider was billed for exactly the calls that were let through",
+      "run": "labs/findesk/findesk probe p13 replay-table",
+      "assert": {
+        "matches": "^replay_matches_lesson_table=yes alerts=summarizer alert_rows=1 provider_billed_only_the_allowed_calls=yes$"
+      },
+      "weight": 3,
+      "hint": "Part C: write CEILING, ALLOWED and decide in app/gateway_policy.py, run ./findesk restart, then ./findesk usage replay. ./findesk usage report shows the gateway's own log."
+    },
+    {
+      "id": "random-logs-match",
+      "describe": "three random logs, made fresh on every run, give the counts and the alerts the lesson's rule predicts and the provider's own tally agrees with the gateway's log, so a table written in by hand cannot pass",
+      "run": "labs/findesk/findesk probe p13 random-logs",
+      "assert": {
+        "matches": "^random_variants_ok=3/3$"
+      },
+      "weight": 3,
+      "hint": "The decision must come from the ceiling and the model list, not from the shipped log. Check CEILING, ALLOWED and what decide returns for an unknown service or model."
+    },
+    {
+      "id": "key-only-in-the-gateway",
+      "describe": "no file, process environment or database row reachable from the services' container holds the provider key (plain, base64 or hex), every service calls the gateway, the provider refuses other keys and the gateway still reaches it",
+      "run": "labs/findesk/findesk probe p13 key-location",
+      "assert": {
+        "matches": "^services_environment_has_key=no files_with_key=0 database_lines_with_key=0 service_configs_with_key=0 service_configs_pointing_at_gateway=3 provider_refuses_other_keys=yes gateway_reaches_provider=yes$"
+      },
+      "weight": 3,
+      "hint": "Part B: ./findesk credential issue all replaces each service's entry in app/services.json. Look at it with jq."
+    },
+    {
+      "id": "credentials-per-service",
+      "describe": "a call with no credential, an unknown one or a revoked one is refused with 401, revoking one service leaves the others working, and a new credential works",
+      "run": "labs/findesk/findesk probe p13 credentials",
+      "assert": {
+        "matches": "^no_credential=401 unknown_credential=401 valid_before=200 revoked_credential=401 other_service_while_revoked=200 new_credential=200$"
+      },
+      "weight": 2,
+      "hint": "Part E: ./findesk credential revoke <service>, then ./findesk credential issue <service>. The gateway looks a credential up with creds.lookup."
+    },
+    {
+      "id": "model-allowlist",
+      "describe": "a model outside a service's list gets 403 straight at the gateway, the service that may use the large model gets 200, nothing is counted for a refused call, every refusal is logged and the provider was billed only for the allowed call",
+      "run": "labs/findesk/findesk probe p13 allowlist",
+      "assert": {
+        "matches": "^search_large=403 summarizer_large=403 summarizer_unknown_model=403 reports_large=200 tokens_counted_for_refused=0 refused_calls_logged=3 provider_billed_only_the_allowed_call=yes$"
+      },
+      "weight": 2,
+      "hint": "Part C: ALLOWED in app/gateway_policy.py and the first line of decide. The probe calls the gateway directly, so a check in a service does not count."
+    },
+    {
+      "id": "cutoff-stops-one-service",
+      "describe": "a service that fills its ceiling gets 429 with the counter exactly at the ceiling, the counter stops moving, the other two services keep getting 200 calling the gateway directly, and refused calls never reached the provider",
+      "run": "labs/findesk/findesk probe p13 cutoff",
+      "assert": {
+        "matches": "^leaked_service_at_ceiling=429 counter_equals_ceiling=yes after_ceiling=429 counter_moved_after_ceiling=no others_during_cutoff=200,200 provider_billed_only_the_allowed_calls=yes$"
+      },
+      "weight": 3,
+      "hint": "Part C: decide must return 429 once store.reserve says the ceiling is reached, for that service only."
+    },
+    {
+      "id": "one-alert-for-the-leaked-service",
+      "describe": "after the leaked service reaches its ceiling and keeps calling, there is exactly one alert row for it, none for the others, and it names an owner",
+      "run": "labs/findesk/findesk probe p13 alert",
+      "assert": {
+        "matches": "^alert_rows_for_the_leaked_service=1 alert_rows_for_other_services=0 alert_names_an_owner=yes$"
+      },
+      "weight": 2,
+      "hint": "Part C: call store.alert once used passes 0.8 of the ceiling. ./findesk usage alerts shows the rows."
+    },
+    {
+      "id": "alert-at-eighty-percent",
+      "describe": "one call that lands just below 80 percent of a ceiling raises no alert, one that lands exactly on it and one just above it raise exactly one alert row each for their own service, more calls add none, and the reason names the counter",
+      "run": "labs/findesk/findesk probe p13 alert-threshold",
+      "assert": {
+        "matches": "^alerts_just_below_80_percent=0 alerts_at_80_percent=1 alerts_just_above_80_percent=1 alert_rows_after_more_calls=0,1,1 reason_names_the_counter=yes$"
+      },
+      "weight": 2,
+      "hint": "Part C: call store.alert when the new total is at least 0.8 of the ceiling, not above it and not only at the ceiling."
+    },
+    {
+      "id": "one-call-cannot-pass-the-ceiling",
+      "describe": "a call above the per-call cap gets 413, a call larger than what is left under the ceiling gets 429 and counts nothing, a call that exactly fits gets 200, none of the refused calls reached the provider, and the counter follows what the provider reports as used",
+      "run": "labs/findesk/findesk probe p13 large-call",
+      "assert": {
+        "matches": "^call_over_the_cap=413 counter_after_it=0 call_over_what_is_left=429 counter_unchanged=yes provider_calls_for_refused_calls=0 call_that_exactly_fits=200 counter_at_ceiling=yes counter_follows_the_provider_report=yes$"
+      },
+      "weight": 3,
+      "hint": "Part D: the UPDATE must test that the whole call fits (used + tokens <= ceiling), not only that the ceiling has not been reached yet."
+    },
+    {
+      "id": "ceiling-holds-under-parallel-calls",
+      "describe": "24 calls sent together through two gateway processes, five times, let through exactly the calls that fit under the ceiling, the counter never passes it and equals what was granted, and nothing else fails",
+      "run": "labs/findesk/findesk probe p13 parallel",
+      "assert": {
+        "matches": "^parallel_calls=24 gateway_processes=2 rounds=5 allowed_exactly_what_fits=yes overshoot_tokens=0 counter_matches_granted=yes other_statuses=0 provider_billed_only_the_allowed_calls=yes$"
+      },
+      "weight": 3,
+      "hint": "Part D: replace the read-then-write in app/gateway_store.py with one UPDATE that adds the tokens only while the call still fits under the ceiling. A lock in the code does not help: the check runs two gateway processes."
+    },
+    {
+      "id": "services-cannot-reach-gateway-internals",
+      "describe": "the services' container has no database login and no route to the database, cannot write any file the gateway runs, and the provider's admin routes refuse it; the gateway's own database login cannot mint or change credentials, delete the log or alerts, or read other tables",
+      "run": "labs/findesk/findesk probe p13 isolation",
+      "assert": {
+        "matches": "^services_hold_a_database_login=no services_can_reach_the_database=no services_can_write_gateway_code=no provider_admin_refuses_a_caller_without_the_key=yes gateway_login_can_mint_or_change_credentials=no gateway_login_can_delete_log_or_alerts=no gateway_login_can_read_other_tables=no gateway_login_does_its_job=yes$"
+      },
+      "weight": 2,
+      "hint": "These come with the supplied start checkpoint (compose.yaml, db.sql); nothing in Parts A to F should change them. Run ./findesk reset p13 if you edited them."
+    }
+  ]
+}

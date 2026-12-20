@@ -1,0 +1,64 @@
+{
+  "checks": [
+    {
+      "id": "second-incident-loaded",
+      "describe": "the second incident's record exists",
+      "run": "labs/findesk/findesk probe p10 second-loaded",
+      "assert": {
+        "matches": "^second_incident_records=1$"
+      },
+      "weight": 1,
+      "hint": "Run ./findesk optional p10."
+    },
+    {
+      "id": "second-incident-run",
+      "describe": "the second incident's timeline is built with planted claims, then an assumption is recorded and the timeline is built again",
+      "run": "labs/findesk/findesk probe p10 second-run",
+      "assert": {
+        "matches": "^ran the second incident, llm mode=(replay|live)$"
+      },
+      "weight": 1,
+      "hint": "Restart the app after editing app/incident.py, then check ./findesk logs."
+    },
+    {
+      "id": "entries-with-no-zone-are-flagged",
+      "describe": "every entry that cites the proxy log is flagged and gets no time, while the entries that cite the identity log stay ok",
+      "run": "labs/findesk/findesk probe p10 second-no-zone",
+      "assert": {
+        "matches": "^proxy_rows=3 proxy_rows_flagged=3 zoned_rows_ok=2$"
+      },
+      "weight": 3,
+      "hint": "build_timeline must not guess a zone: to_utc returns nothing for a time with no offset."
+    },
+    {
+      "id": "assumption-is-marked-never-ok",
+      "describe": "after a responder records the proxy's zone, the proxy entries get that zone, are marked assumed with the reason, none is shown as ok, and a vague assumption and an impossible zone are refused",
+      "run": "labs/findesk/findesk probe p10 second-assumption",
+      "assert": {
+        "matches": "^assumption_recorded=200 proxy_rows_marked_assumed=yes none_shown_as_ok=yes vague_assumption_refused=yes$"
+      },
+      "weight": 3,
+      "hint": "./findesk ir assume proxy +00:00 \"reason\" records it; the status of those rows starts with assumed."
+    },
+    {
+      "id": "summary-scenario-run",
+      "describe": "one action goes through the whole process, then the summary is rendered from the record",
+      "run": "labs/findesk/findesk probe p10 summary-run",
+      "assert": {
+        "matches": "^ran the summary scenario, llm mode=(replay|live)$"
+      },
+      "weight": 1,
+      "hint": "./findesk ir summary shows the summary of the first incident."
+    },
+    {
+      "id": "summary-matches-the-record",
+      "describe": "every time in the summary is in the record, no flagged entry is stated as fact, an entry whose quote is not in its line and one that cites a missing line are left out, each action names its proposer and reviewer, and the open risk is listed",
+      "run": "labs/findesk/findesk probe p10 summary",
+      "assert": {
+        "matches": "^summary_http=200 times_not_in_the_record=0 flagged_entries_stated_as_fact=0 actions_name_proposer_and_reviewer=yes open_risk_listed=yes unsupported_entries_stated=0$"
+      },
+      "weight": 3,
+      "hint": "The summary is built from the incident record only: add risks with ./findesk ir risk \"text\"."
+    }
+  ]
+}

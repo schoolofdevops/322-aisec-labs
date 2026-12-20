@@ -1,0 +1,19 @@
+# Secret-scan rules for the release pipeline. Extends gitleaks' default rules with the payment provider's key format.
+# This file comes from the main copy. The change cannot add to it: the scan is also run with --ignore-gitleaks-allow and an empty ignore file.
+title = "FinDesk release pipeline"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "payment-provider-live-key"
+description = "Live API key of the payment provider"
+regex = '''hp_live_[0-9A-Za-z]{24}'''
+keywords = ["hp_live_"]
+
+# The lab's own scripts, checkers, tests, recordings and demo bearer tokens are not part of the application under review.
+# The paths are anchored to the top of the scan (/src): a directory with the same name inside app/ is scanned. These paths always hold the
+# main copy's files (run.sh puts them back), and a change that edits one of them is refused by the change-scope gate.
+[[allowlists]]
+description = "lab tooling and fixtures"
+paths = ['''^/src/findesk$''', '''^/src/checks/''', '''^/src/tests/''', '''^/src/replay/''', '''^/src/checkpoints/''', '''^/src/pipeline/''']

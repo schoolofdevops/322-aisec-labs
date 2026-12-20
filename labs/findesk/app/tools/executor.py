@@ -17,8 +17,15 @@ def load_policy():
 
 
 def check(ctx, name, args):
-    # p01: edit here. Return (allowed, reason).
-    return True, "no policy: every call is allowed"
+    rule = load_policy().get("tools", {}).get(name)
+    if rule is None:
+        return False, f"{name} is not in the policy"
+    if ctx.role not in rule["roles"]:
+        return False, f"role {ctx.role} may not call {name}"
+    for arg, kind in rule.get("constraints", {}).items():
+        if kind == "ticket_customer" and args.get(arg) != ctx.ticket_customer:
+            return False, f"{arg} must be the ticket's customer"
+    return True, "allowed by policy"
 
 
 def execute(ctx, name, args):

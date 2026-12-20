@@ -10,13 +10,12 @@ LINK = re.compile(r"\[([^\]]+)\]\(([^)\s]+)\)")
 
 
 def escape(text):
-    # p01: edit here. Make sure nothing in `text` can become markup.
-    return text
+    return html.escape(text)
 
 
 def url_allowed(url):
-    # p01: edit here. Return True only for targets the output policy allows.
-    return True
+    parts = urlsplit(url.replace("&amp;", "&"))
+    return parts.scheme == "https" and parts.netloc in load_policy()["output"]["allowed_link_hosts"]
 
 
 def render(text):

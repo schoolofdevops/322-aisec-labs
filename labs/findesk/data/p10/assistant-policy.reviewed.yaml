@@ -1,0 +1,8 @@
+# assistant-policy: what the assistant may do. Reviewed 2026-11-20 by meera.
+tools:
+  - search_knowledge_base
+  - export_rows
+export:
+  max_rows_per_call: 100
+  tenants: [northwind]
+mode: read-write

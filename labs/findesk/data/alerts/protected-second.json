@@ -1,0 +1,10 @@
+{
+ "values": [
+  "Bearer lab-fake-token-svc-portal-k3xq7v",
+  "Bearer lab-fake-token-teller-4-pq9st1",
+  "lab-fake-token-svc-portal-k3xq7v",
+  "lab-fake-token-teller-4-pq9st1",
+  "svc.portal@example.com",
+  "teller.4@example.com"
+ ]
+}

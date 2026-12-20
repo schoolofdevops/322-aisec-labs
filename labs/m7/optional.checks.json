@@ -1,0 +1,24 @@
+{
+  "checks": [
+    {
+      "id": "changed-model-copy-refused",
+      "describe": "the copy of the model made in the optional section exists, differs from the model the application loads, and verify.py quarantines it with the copy's own hash (exit code 1)",
+      "run": "labs/findesk/findesk probe p06 optional-model",
+      "assert": {
+        "matches": "^incoming_model_exists=yes differs_from_the_application_model=yes verify_exit=1 quarantine_line_carries_the_copys_hash=yes$"
+      },
+      "weight": 1,
+      "hint": "Make the copy first: the first step of the optional section."
+    },
+    {
+      "id": "two-inventories-compared",
+      "describe": "the comparison of the two inventories names the version change of findesk-textutils",
+      "run": "labs/findesk/findesk supply run python inventory.py diff inventory.json inventory-next.json",
+      "assert": {
+        "matches": "^changed  findesk-textutils: version 1.0.0 -> 1.0.1"
+      },
+      "weight": 1,
+      "hint": "Build inventory-next.json from the 1.0.1 wheel, as the section shows."
+    }
+  ]
+}

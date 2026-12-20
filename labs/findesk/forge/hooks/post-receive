@@ -1,0 +1,3 @@
+#!/bin/sh
+# The server's record of who pushed which commit: time, identity, repository, new commit, ref.
+while read old new ref; do echo "$(date +%s) $FD_IDENTITY $FD_REPO $new $ref" >>"$FD_STATE/pushes.log"; done

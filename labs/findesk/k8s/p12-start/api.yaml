@@ -1,0 +1,59 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: app
+  labels:
+    app: api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: api
+  template:
+    metadata:
+      labels:
+        app: api
+    spec:
+      serviceAccountName: default      # Part C: change this to api
+      dnsConfig:                       # a blocked name lookup fails in seconds instead of waiting out the default retries
+        options:
+          - {name: timeout, value: "1"}
+          - {name: attempts, value: "1"}
+      containers:
+        - name: app
+          image: findesk-workload:1.0.0
+          imagePullPolicy: Never       # the image is loaded into the cluster by ./findesk k8s up
+          env:
+            - name: ROLE
+              value: api
+            # Part C: delete this comment and the next 5 lines (the model key belongs only in the gateway)
+            - name: MODEL_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: model-key
+                  key: key
+          ports:
+            - containerPort: 8000
+          readinessProbe:
+            httpGet: {path: /healthz, port: 8000}
+            periodSeconds: 3
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi      # /tmp is the one folder the service writes to; a taken-over pod cannot fill the node's disk through it
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+  namespace: app
+spec:
+  selector:
+    app: api
+  ports:
+    - port: 8000
+      targetPort: 8000

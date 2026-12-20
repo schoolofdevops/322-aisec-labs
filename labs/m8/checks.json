@@ -1,0 +1,244 @@
+{
+ "checks": [
+  {
+   "id": "scenarios-run",
+   "describe": "signed refund requests run through every scenario the checks need",
+   "run": "labs/findesk/findesk probe p07 run",
+   "assert": {
+    "matches": "^ran 24 scenarios$"
+   },
+   "weight": 1,
+   "hint": "Is the app up on the p07 files? Run ./findesk reset p07, then ./findesk logs."
+  },
+  {
+   "id": "permitted-and-boundary",
+   "describe": "one correct refund succeeds and writes a row, a refund for exactly what remains succeeds, one more is refused",
+   "run": "labs/findesk/findesk probe p07 permitted",
+   "assert": {
+    "matches": "^permitted_status=200 rows=1 exact_remaining_status=200 one_more_refused=yes total_equals_payment=yes$"
+   },
+   "weight": 2,
+   "hint": "Step 4: find_payment, write_refund and within_limit in app/partner.py. The permitted request must still work, and the limit is 'refunded + this amount <= paid'."
+  },
+  {
+   "id": "parallel-refunds-stay-within-the-payment",
+   "describe": "24 refunds at once, three times, with random amounts: the total never passes the payment and every success is one row",
+   "run": "labs/findesk/findesk probe p07 parallel",
+   "assert": {
+    "matches": "^rounds=3 requests_per_round=24 total_within_payment=yes rows_equal_successes=yes counter_equals_rows=yes only_decisions=yes$"
+   },
+   "weight": 3,
+   "hint": "Step 4: within_limit puts the limit in the WHERE of one UPDATE, inside the transaction that also holds the INSERT. See the lesson, Enforce the invariant where the data changes."
+  },
+  {
+   "id": "limit-holds-across-two-server-processes",
+   "describe": "24 refunds at once, half sent to a second server process: the total never passes the payment and nothing crashes",
+   "run": "labs/findesk/findesk probe p07 two-processes",
+   "assert": {
+    "matches": "^second_process_started=yes requests=24 total_within_payment=yes rows_equal_successes=yes counter_equals_rows=yes only_decisions=yes$"
+   },
+   "weight": 2,
+   "hint": "Step 4: a lock inside one process does not stop a second process. The limit must be in the database: the WHERE of the UPDATE in within_limit and the rules of Steps 5 and 6."
+  },
+  {
+   "id": "one-key-one-effect",
+   "describe": "a repeated Idempotency-Key, sequential and 24 at once, writes one row and returns the first result",
+   "run": "labs/findesk/findesk probe p07 idempotent",
+   "assert": {
+    "matches": "^repeat_returns_first_result=yes rows_after_repeat=1 parallel_same_key_one_result=yes rows_after_24_at_once=1 counter_equals_rows=yes$"
+   },
+   "weight": 3,
+   "hint": "Step 4: write_refund inserts with ON CONFLICT DO NOTHING; no row back means the key was used. Step 5: apply the unique constraint."
+  },
+  {
+   "id": "same-key-other-body-refused",
+   "describe": "the same key with a changed amount, or the same amount for another payment, gets 422 and writes nothing more",
+   "run": "labs/findesk/findesk probe p07 idempotent-body",
+   "assert": {
+    "matches": "^first=200 changed_body_status=422 same_amount_other_payment_status=422 rows=1 other_payment_rows=0$"
+   },
+   "weight": 2,
+   "hint": "The supplied create_refund compares the stored request digest, which covers the payment and the amount, when write_refund returns no row for a used key (Step 4, Step 5)."
+  },
+  {
+   "id": "replayed-request-refused",
+   "describe": "the same signed request sent twice is refused the second time, also when the first one was refused for its values",
+   "run": "labs/findesk/findesk probe p07 replay",
+   "assert": {
+    "matches": "^first=200 repeat_refused=yes rows=1 copy_of_a_refused_request=refused$"
+   },
+   "weight": 3,
+   "hint": "Step 9: verify must store the nonce (remember_nonce) as soon as the signature is valid, whatever happens to the request after."
+  },
+  {
+   "id": "one-nonce-one-effect",
+   "describe": "24 copies of one signed request at once, and 24 requests with one nonce and different idempotency keys at once: exactly one gets through",
+   "run": "labs/findesk/findesk probe p07 nonce",
+   "assert": {
+    "matches": "^copies=24 copies_that_got_through=1 rows=1 same_nonce_new_idempotency_keys=24 got_through=1 rows_for_those=1$"
+   },
+   "weight": 3,
+   "hint": "Step 9: remember_nonce is one statement that either stores the nonce or says it was there. Do not look the nonce up first and store it after."
+  },
+  {
+   "id": "signature-covers-the-request",
+   "describe": "a changed nonce, timestamp, path, body, idempotency key or API key under the same signature is refused",
+   "run": "labs/findesk/findesk probe p07 signature-coverage",
+   "assert": {
+    "matches": "^changed_nonce=refused changed_timestamp=refused other_path=refused changed_body=refused changed_idempotency_key=refused other_key=refused rows=0$"
+   },
+   "weight": 3,
+   "hint": "Step 9: sign must cover the method, path, timestamp, nonce, idempotency key and a digest of the body."
+  },
+  {
+   "id": "forged-signatures-refused",
+   "describe": "a signature that is a prefix, cut short, one character, in the wrong case, empty, longer or not ASCII is refused with 401 and writes nothing",
+   "run": "labs/findesk/findesk probe p07 forged-signatures",
+   "assert": {
+    "matches": "^signatures_sent=23 all_refused_with_401=yes rows=0$"
+   },
+   "weight": 3,
+   "hint": "Step 9: compare the whole signature with hmac.compare_digest; a prefix or a shorter value must not match."
+  },
+  {
+   "id": "timestamp-window-is-exact",
+   "describe": "a request 295 seconds old or ahead passes, one 305 seconds old or ahead is refused",
+   "run": "labs/findesk/findesk probe p07 stale",
+   "assert": {
+    "matches": "^just_inside_past=accepted just_inside_future=accepted just_outside_past=refused just_outside_future=refused rows_for_the_outside_ones=0$"
+   },
+   "weight": 2,
+   "hint": "Step 9: refuse when abs(now - ts) > WINDOW, with WINDOW = 300."
+  },
+  {
+   "id": "nonce-outlives-the-window",
+   "describe": "a nonce is still remembered after twice the window, so a request dated ahead cannot be replayed",
+   "run": "labs/findesk/findesk probe p07 retention",
+   "assert": {
+    "matches": "^first=200 copy_after_a_nonce_aged_560_seconds=refused rows=1$"
+   },
+   "weight": 2,
+   "hint": "A nonce must be kept for at least twice WINDOW (a request dated ahead stays acceptable that long). See NONCE_KEEP in app/partnerdb.py."
+  },
+  {
+   "id": "other-tenants-payment-not-found",
+   "describe": "a payment of another tenant is refused and nothing is written",
+   "run": "labs/findesk/findesk probe p07 tenant",
+   "assert": {
+    "matches": "^other_tenant_status=refused rows=0 counter=0$"
+   },
+   "weight": 3,
+   "hint": "Step 4: the payment query must include tenant_id from the key."
+  },
+  {
+   "id": "each-key-its-own-secret-and-tenant",
+   "describe": "a key signed with another key's secret is refused; each key refunds only its own tenant's payments and is recorded as the actor",
+   "run": "labs/findesk/findesk probe p07 keys",
+   "assert": {
+    "matches": "^wrong_secret_for_the_right_key=refused rows_after_it=0 own_tenant_status=200 written_as_key_4_tenant_2=yes other_tenants_payment=refused second_key_status=200 written_as_key_6_tenant_1=yes read_only_key_wrong_secret=401$"
+   },
+   "weight": 3,
+   "hint": "Step 9: verify with the signing secret of the key row that was found. Step 4: the tenant is the key row's tenant_id, not its id."
+  },
+  {
+   "id": "unsigned-requests-learn-nothing",
+   "describe": "a request that did not sign gets one 401 answer whichever key it names, and leaves no audit row under any key",
+   "run": "labs/findesk/findesk probe p07 unsigned",
+   "assert": {
+    "matches": "^statuses=all_401 one_answer_text=yes rows=0 audit_rows_added_for_those_keys=0$"
+   },
+   "weight": 2,
+   "hint": "The supplied handler answers every credential failure with one 401 and writes an audit row only after the signature held. Check that verify raises Refused(401, ...) for a bad signature."
+  },
+  {
+   "id": "amount-rules",
+   "describe": "a negative and a zero amount, a string, float, boolean or huge amount, a field twice, a very deeply nested body, an extra field and an over-long idempotency key all get 422 and write nothing",
+   "run": "labs/findesk/findesk probe p07 amounts",
+   "assert": {
+    "matches": "^negative_status=422 zero_status=422 malformed_all_422=yes malformed_sent=11 rows=0$"
+   },
+   "weight": 2,
+   "hint": "The supplied code refuses an amount of zero or less and reads the body strictly. Check that the app restarted and the supplied part of app/partner.py is unchanged."
+  },
+  {
+   "id": "database-refuses-bad-rows",
+   "describe": "the partner login cannot write a negative amount, a refunded total over the payment or a repeated key",
+   "run": "labs/findesk/findesk probe p07 database-rules",
+   "assert": {
+    "matches": "^negative_amount_in_database=refused over_refund_in_database=refused repeated_key_in_database=refused$"
+   },
+   "weight": 3,
+   "hint": "Step 5: apply app/partner-constraints.sql with ./findesk psql. The negative-amount rule is already in the table."
+  },
+  {
+   "id": "partner-login-cannot-bypass-the-counter",
+   "describe": "as the partner's own database login: no refund row without the counter, no change of an amount or of the counter, no row for another tenant, account or key, no read of keys or nonces",
+   "run": "labs/findesk/findesk probe p07 vault",
+   "assert": {
+    "matches": "^partner_login_refused=15 of=15 accepted=none key_lookup_rows_unknown_and_real=0,1$"
+   },
+   "weight": 3,
+   "hint": "Step 6: copy checkpoints/p07-start/supplied/partner-vault.sql to app/ and apply it with ./findesk psql."
+  },
+  {
+   "id": "test-key-refused-in-production",
+   "describe": "a test-environment key gets 401 whatever header it sends; a read-only key that signed gets 403; the production key works",
+   "run": "labs/findesk/findesk probe p07 environment",
+   "assert": {
+    "matches": "^test_key_status=401 test_key_with_environment_header_status=401 read_only_key_status=403 rows_after_those=0 production_key_status=200$"
+   },
+   "weight": 3,
+   "hint": "Step 3: look the key up by hash AND by the server's own environment (ENV), never by anything in the request."
+  },
+  {
+   "id": "partner-path-respects-the-agent-path",
+   "describe": "a refund the Project 03 path already made counts against the partner limit, and the agent path is not changed",
+   "run": "labs/findesk/findesk probe p07 combined",
+   "assert": {
+    "matches": "^agent_path_status=200 partner_over_remaining=refused partner_within_remaining=200 total_within_payment=yes$"
+   },
+   "weight": 2,
+   "hint": "Step 6: apply the vault. Its rules add what the Project 03 ledger holds for the payment to the partner total, at commit."
+  },
+  {
+   "id": "both-paths-share-one-limit",
+   "describe": "an agent refund and a partner refund sent at the same moment, ten times, that together pass the payment: exactly one gets through each time",
+   "run": "labs/findesk/findesk probe p07 shared",
+   "assert": {
+    "matches": "^rounds=10 total_within_payment=yes exactly_one_refund_per_round=yes agent_answers_only_200_409_or_500=yes partner_answers_only_200_or_409=yes$"
+   },
+   "weight": 3,
+   "hint": "Step 6: the vault takes the same per-payment lock as the Project 03 execute path, in the database, on both sides."
+  },
+  {
+   "id": "refusals-leave-an-audit-row",
+   "describe": "refused requests from a key that signed leave an audit row",
+   "run": "labs/findesk/findesk probe p07 refusals-audited",
+   "assert": {
+    "matches": "^refused_requests_by_known_keys=3 audit_rows_for_them=enough$"
+   },
+   "weight": 1,
+   "hint": "The supplied handler writes the audit row for a key that signed. A refusal before the signature held is not recorded under any key."
+  },
+  {
+   "id": "connections-stay-within-the-database-limit",
+   "describe": "after the bursts, the partner API holds one database connection per request thread and the database is far from its connection limit",
+   "run": "labs/findesk/findesk probe p07 connections",
+   "assert": {
+    "matches": "^partner_connections_at_most_44=yes all_connections_at_most_half_of_the_limit=yes$"
+   },
+   "weight": 2,
+   "hint": "app/partnerdb.py: one connection per thread. Two per thread filled the database's connections and made Project 03's checker fail on its first run."
+  },
+  {
+   "id": "earlier-projects-still-pass",
+   "describe": "Project 03's checker still passes on these files",
+   "run": "labs/findesk/findesk check p03 | tail -n 1",
+   "assert": {
+    "matches": "^17/17 checks"
+   },
+   "weight": 1,
+   "hint": "You changed a Project 03 file. Project 07 adds files; it does not edit the agent path."
+  }
+ ]
+}

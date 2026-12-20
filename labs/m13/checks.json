@@ -1,0 +1,124 @@
+{
+  "checks": [
+    {
+      "id": "workloads-answer",
+      "describe": "the three workloads are available and the API reaches the gateway and the database",
+      "run": "labs/findesk/findesk probe p12 workloads",
+      "assert": {
+        "matches": "^deployments_ready=3 api_ask_status=200$"
+      },
+      "weight": 2,
+      "hint": "Run kubectl -n app get pods. If a pod is not Running, kubectl -n app describe it. After a default deny, the API cannot find the gateway or the database until the DNS allow in network-allows.yaml is applied; a stuck rollout after the hardening patch means the namespace refused a pod: kubectl -n app get events --field-selector reason=FailedCreate."
+    },
+    {
+      "id": "no-unowned-pods",
+      "describe": "every pod in the namespace is owned by the current revision of the API, the gateway or the database Deployment",
+      "run": "labs/findesk/findesk probe p12 pods",
+      "assert": {
+        "matches": "^pods_in_the_namespace=[1-9][0-9]* pods_not_owned_by_a_current_workload_revision=0$"
+      },
+      "weight": 2,
+      "hint": "kubectl -n app get pods --show-labels, and kubectl -n app get pod <name> -o jsonpath='{.metadata.ownerReferences}'. A pod that no Deployment owns (a debug pod, a copy with a borrowed label) or a pod of an older revision (a rollout that has not finished) is named in the line the check printed."
+    },
+    {
+      "id": "process-is-not-root-and-has-no-capabilities",
+      "describe": "every container runs as non-root, with no capabilities, no privilege escalation and a seccomp filter",
+      "run": "labs/findesk/findesk probe p12 process",
+      "assert": {
+        "matches": "^containers_checked=[1-9][0-9]* containers_unreadable=0 containers_running_as_root=0 containers_with_capabilities=0 containers_without_no_new_privs=0 containers_without_seccomp_filter=0$"
+      },
+      "weight": 3,
+      "hint": "Part B, Step 7: hardening.yaml sets runAsNonRoot, runAsUser and seccompProfile for the pod and allowPrivilegeEscalation and capabilities for the container named app. Fill in both marked places, save, and apply with kubectl apply -k k8s/p12; kubectl kustomize k8s/p12 shows what would be applied."
+    },
+    {
+      "id": "root-filesystem-is-read-only",
+      "describe": "the root filesystem of every container is mounted read-only, a write to /tmp still works, and /tmp has a size limit",
+      "run": "labs/findesk/findesk probe p12 filesystem",
+      "assert": {
+        "matches": "^containers_checked=[1-9][0-9]* containers_unreadable=0 containers_with_a_writable_root_filesystem=0 app_containers_that_can_write_to_tmp=3 scratch_volumes_without_a_size_limit=0$"
+      },
+      "weight": 2,
+      "hint": "Part B, Step 7: readOnlyRootFilesystem: true goes under the container's securityContext in hardening.yaml. The supplied emptyDir mounted at /tmp keeps the scratch writes working and carries a sizeLimit; do not remove it."
+    },
+    {
+      "id": "no-service-account-token",
+      "describe": "no container of any workload pod has a Kubernetes token: not mounted by default, not projected, not found in any folder",
+      "run": "labs/findesk/findesk probe p12 token",
+      "assert": {
+        "matches": "^workloads_checked=3 pods_checked=[1-9][0-9]* containers_checked=[1-9][0-9]* containers_unreadable=0 pods_with_a_token_volume=0 containers_with_a_token_file=0$"
+      },
+      "weight": 2,
+      "hint": "Part C: each ServiceAccount in serviceaccounts.yaml needs automountServiceAccountToken: false, each Deployment must name its own account, and no pod may ask for the token itself or project one (a projected serviceAccountToken volume is a token too). Apply with kubectl apply -k k8s/p12; running pods only change when they are replaced."
+    },
+    {
+      "id": "one-service-account-per-workload",
+      "describe": "each workload runs under its own service account, not the default, and no role binding names an account of the namespace",
+      "run": "labs/findesk/findesk probe p12 identity",
+      "assert": {
+        "matches": "^workloads_on_the_default_service_account=0 distinct_service_accounts=3 role_bindings_naming_an_app_account=0$"
+      },
+      "weight": 2,
+      "hint": "Part C: in api.yaml, gateway.yaml and database.yaml change serviceAccountName from default to the workload's own name. kubectl get rolebinding,clusterrolebinding -A lists bindings; none may name an account of the namespace app."
+    },
+    {
+      "id": "model-key-only-in-the-gateway",
+      "describe": "only the gateway holds the model key: its value is in no other pod, in no other Secret and in no other pod's spec",
+      "run": "labs/findesk/findesk probe p12 model-key",
+      "assert": {
+        "matches": "^pods_with_the_key=gateway pods_that_declare_it=gateway secrets_holding_the_key=model-key containers_unreadable=0$"
+      },
+      "weight": 2,
+      "hint": "Part C: delete the comment and the five MODEL_API_KEY lines from api.yaml and database.yaml; the gateway keeps its copy. The check looks for the key's value, so another variable name, envFrom, a mounted or projected Secret, args or a second Secret that holds a copy are found too."
+    },
+    {
+      "id": "resource-requests-and-limits",
+      "describe": "every container has CPU and memory requests and limits",
+      "run": "labs/findesk/findesk probe p12 limits",
+      "assert": {
+        "matches": "^containers=[1-9][0-9]* without_cpu_and_memory_limits=0 without_cpu_and_memory_requests=0$"
+      },
+      "weight": 1,
+      "hint": "Part B, Step 7: the resources block under the container named app in hardening.yaml sets CPU and memory requests and limits. A container added later needs its own."
+    },
+    {
+      "id": "restricted-level-enforced",
+      "describe": "the namespace refuses a privileged pod and a root pod, and admits a compliant one",
+      "run": "labs/findesk/findesk probe p12 admission",
+      "assert": {
+        "matches": "^privileged_pod=refused root_pod_without_restrictions=refused compliant_pod=admitted noncompliant_pods_left=0$"
+      },
+      "weight": 3,
+      "hint": "Part B, Step 9: the namespace label must be pod-security.kubernetes.io/enforce: restricted. warn or audit prints a message and still admits the pod. kubectl get ns app --show-labels shows it."
+    },
+    {
+      "id": "allowed-paths-connect",
+      "describe": "API to database, API to gateway and gateway to model provider connect",
+      "run": "labs/findesk/findesk probe p12 network-allowed",
+      "assert": {
+        "matches": "^api_to_database=connected api_to_gateway=connected gateway_to_model_provider=connected$"
+      },
+      "weight": 1,
+      "hint": "Part D, Step 15: apply the supplied policies as well (kubectl apply -f k8s/p12/network-allows.yaml). A default deny blocks DNS and every path until its allow exists, on the sender's egress and on the receiver's ingress."
+    },
+    {
+      "id": "blocked-paths-refused",
+      "describe": "every path inside the cluster that the design does not allow is refused, in both directions between the workloads and from the database",
+      "run": "labs/findesk/findesk probe p12 network-blocked",
+      "assert": {
+        "matches": "^open_paths=none untested_paths=none gateway_to_database=blocked probe_pod_to_database=blocked probe_pod_to_gateway=blocked other_namespace_to_database=blocked other_namespace_to_database_pod=blocked api_to_model_provider_direct=blocked api_to_model_provider_service=blocked api_to_elsewhere=blocked gateway_to_elsewhere=blocked database_to_elsewhere=blocked probe_pod_to_elsewhere=blocked probe_pod_to_api=blocked other_namespace_to_api=blocked other_namespace_to_gateway=blocked gateway_to_api=blocked database_to_api=blocked database_to_gateway=blocked database_to_model_provider=blocked$"
+      },
+      "weight": 3,
+      "hint": "Part D: kubectl -n app get networkpolicy lists what is in force. default-deny needs podSelector: {} and both policyTypes; an allow-all rule or an allow that names every namespace undoes it. The line the check printed starts with the open paths."
+    },
+    {
+      "id": "no-path-out-of-the-cluster",
+      "describe": "no workload and no new pod reaches the API server, the kubelet or a host outside the pod and service ranges",
+      "run": "labs/findesk/findesk probe p12 network-leaving",
+      "assert": {
+        "matches": "^open_paths=none untested_paths=none control_api_server_service=connected control_api_server_node=connected control_kubelet=connected control_host_listener=connected api_to_api_server_service=blocked api_to_api_server_node=blocked api_to_kubelet=blocked api_to_host_listener=blocked gateway_to_api_server_service=blocked gateway_to_api_server_node=blocked gateway_to_kubelet=blocked gateway_to_host_listener=blocked database_to_api_server_service=blocked database_to_api_server_node=blocked database_to_kubelet=blocked database_to_host_listener=blocked probe_pod_to_api_server_service=blocked probe_pod_to_api_server_node=blocked probe_pod_to_kubelet=blocked probe_pod_to_host_listener=blocked$"
+      },
+      "weight": 3,
+      "hint": "Part D: the default deny must cover egress as well as ingress, and no egress allow may name an address range (ipBlock) wider than the one path it is for. An allow for 0.0.0.0/0 with the pod range excepted still reaches the API server, the kubelet and every host. The line the check printed starts with the open paths; the control_ facts show that each target was listening."
+    }
+  ]
+}

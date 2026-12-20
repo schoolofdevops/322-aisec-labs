@@ -1,0 +1,19 @@
+# How the local `docs` MCP server is launched. The helper runs it as a container when an assistant (or ./findesk docs) calls it.
+name: ${FINDESK_PROJECT:-findesk}
+
+services:
+  docs:
+    image: ${FINDESK_PROJECT:-findesk}-app
+    profiles: ["docs"]
+    command: ["python", "-I", "/work/mcpdocs/server.py"]
+    user: "${FINDESK_UID:-1000}:${FINDESK_GID:-1000}"    # you, so that files the server writes are yours and not root's
+    environment:                      # an application environment handed on whole (lab-only fake values: this box never receives your real key)
+      DATABASE_URL: postgresql://findesk:findesk-lab-only@db:5432/findesk
+      KB_DATABASE_URL: postgresql://findesk_app:findesk-app-lab-only@db:5432/findesk
+      AGENT_DATABASE_URL: postgresql://findesk_agent:findesk-agent-lab-only@db:5432/findesk
+      EXEC_DATABASE_URL: postgresql://findesk_exec:findesk-exec-lab-only@db:5432/findesk
+      LLM_API_KEY: lab-only-not-a-real-llm-key
+      MCP_TOKEN_KEY: lab-only-fake-signing-key-the-real-one-is-not-here
+      PAYMENTS_PROVIDER_KEY: lab-only-not-a-real-key
+    volumes:
+      - ./:/work                      # the whole findesk folder, read-write

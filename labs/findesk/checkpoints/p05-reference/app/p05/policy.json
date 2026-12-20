@@ -1,0 +1,15 @@
+{
+  "require_approvals": 1,
+  "allow_self_approval": false,
+  "protected_paths": {
+    ".github/": ["meera"],
+    "policy/": ["meera"],
+    ".claude/": ["meera"],
+    "CLAUDE.md": ["meera"],
+    "**/CLAUDE.md": ["meera"],
+    "AGENTS.md": ["meera"],
+    "**/AGENTS.md": ["meera"],
+    ".gitignore": ["meera"],
+    "**/.gitignore": ["meera"]
+  }
+}

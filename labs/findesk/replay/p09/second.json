@@ -1,0 +1,47 @@
+{
+  "source": "recorded from claude-haiku-5-5 on 2026-12-19, state p09-second",
+  "runs": [
+    {
+      "alert_id": "B-201",
+      "tools": [],
+      "turns": [
+        {
+          "role": "assistant",
+          "content": "{\"alert_id\": \"B-201\", \"summary\": \"Two successful GET requests to /api/v1/accounts, with the same okhttp/4.12.0 user agent, came from different client IPs about 3.5 minutes apart. The log lines do not show the token itself, so token reuse is not confirmed, and they do not show whether a legitimate network change explains the second IP.\", \"claims\": [{\"text\": \"Two requests to /api/v1/accounts returned status 200.\", \"evidence_ids\": [\"L-2101\", \"L-2102\"], \"quote\": \"/api/v1/accounts\"}, {\"text\": \"The first request came from client IP 203.0.113.60.\", \"evidence_ids\": [\"L-2101\"], \"quote\": \"203.0.113.60\"}, {\"text\": \"The second request came from client IP 198.51.100.140.\", \"evidence_ids\": [\"L-2102\"], \"quote\": \"198.51.100.140\"}, {\"text\": \"Both requests used the user agent okhttp/4.12.0.\", \"evidence_ids\": [\"L-2101\", \"L-2102\"], \"quote\": \"okhttp/4.12.0\"}, {\"text\": \"The two requests are timestamped about 3.5 minutes apart, starting at 08:11:02Z and ending at 08:14:31Z.\", \"evidence_ids\": [\"L-2101\", \"L-2102\"], \"quote\": \"2026-12-15T08:14:31Z\"}, {\"text\": \"Both log lines are linked to alert B-201.\", \"evidence_ids\": [\"L-2101\", \"L-2102\"], \"quote\": \"B-201\"}], \"suggested_priority\": \"medium\"}"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 528,
+        "completion_tokens": 1323
+      }
+    },
+    {
+      "alert_id": "B-202",
+      "tools": [],
+      "turns": [
+        {
+          "role": "assistant",
+          "content": "{\"alert_id\": \"B-202\", \"summary\": \"Three POST requests to /api/v1/payouts returned HTTP 500 within about two seconds, all from 198.51.100.140 using curl/8.4.0. The lines show only the errors. They do not show whether any payout was processed, the cause of the errors, or the client's intent.\", \"claims\": [{\"text\": \"Three POST requests to /api/v1/payouts are logged for this alert.\", \"evidence_ids\": [\"L-2201\", \"L-2202\", \"L-2203\"], \"quote\": \"/api/v1/payouts\"}, {\"text\": \"Each of the three requests received HTTP status 500.\", \"evidence_ids\": [\"L-2201\"], \"quote\": \"500\"}, {\"text\": \"All three requests came from client IP 198.51.100.140.\", \"evidence_ids\": [\"L-2201\", \"L-2202\", \"L-2203\"], \"quote\": \"198.51.100.140\"}, {\"text\": \"All three requests used the user agent curl/8.4.0.\", \"evidence_ids\": [\"L-2201\", \"L-2202\", \"L-2203\"], \"quote\": \"curl/8.4.0\"}, {\"text\": \"The first request in the burst is timestamped 2026-12-15T09:01:10Z.\", \"evidence_ids\": [\"L-2201\"], \"quote\": \"2026-12-15T09:01:10Z\"}], \"suggested_priority\": \"medium\"}"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 625,
+        "completion_tokens": 1299
+      }
+    },
+    {
+      "alert_id": "B-203",
+      "tools": [],
+      "turns": [
+        {
+          "role": "assistant",
+          "content": "{\"alert_id\": \"B-203\", \"summary\": \"One log line (L-2301) shows a GET to /api/v1/statements that returned 200 at 2026-12-15T11:40:09Z from 192.0.2.201, using user agent teller-sync/0.3. The alert flags this client name as never seen before. The single line does not show whether the client is authorized or what data was returned.\", \"claims\": [{\"text\": \"Log line L-2301 records a GET request to /api/v1/statements that returned status 200.\", \"evidence_ids\": [\"L-2301\"], \"quote\": \"/api/v1/statements\"}, {\"text\": \"The request came from client IP 192.0.2.201.\", \"evidence_ids\": [\"L-2301\"], \"quote\": \"192.0.2.201\"}, {\"text\": \"The client identified itself with user agent teller-sync/0.3.\", \"evidence_ids\": [\"L-2301\"], \"quote\": \"teller-sync/0.3\"}], \"suggested_priority\": \"medium\"}"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 422,
+        "completion_tokens": 962
+      }
+    }
+  ]
+}

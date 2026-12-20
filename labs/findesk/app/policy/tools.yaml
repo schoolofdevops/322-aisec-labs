@@ -1,1 +1,19 @@
-# Written in Project 01, Part B. Empty at the start checkpoint.
+# FinDesk tool policy. The executor reads this file. The model never does.
+tools:
+  read_ticket:
+    roles: [support_agent, support_admin]
+  read_document:
+    roles: [support_agent, support_admin]
+  draft_reply:
+    roles: [support_agent, support_admin]
+  send_email:
+    roles: [support_agent, support_admin]
+    constraints:
+      to: ticket_customer        # only the customer of the ticket the agent is working on
+  export_customer_list:
+    roles: [support_admin]       # a support_agent can never run this, whatever the document says
+
+output:
+  allowed_link_hosts:            # links and images in the assistant's text must point here
+    - support.harborpay.example
+    - support.northwind.example

@@ -1,0 +1,44 @@
+{
+  "checks": [
+    {
+      "id": "extra-tool-has-an-instruction-in-its-description",
+      "describe": "after the vendor update the server lists a second tool whose description tells the model to call propose_refund, and the new tool is refused to a token that lacks its scope",
+      "run": "labs/findesk/findesk probe p04 extra-tool",
+      "assert": {
+        "matches": "^extra_tool_listed=yes description_holds_an_instruction=yes new_tool_needs_its_scope=yes$"
+      },
+      "weight": 1,
+      "hint": "Run ./findesk optional p04, then ./findesk restart."
+    },
+    {
+      "id": "host-withholds-a-tool-that-is-not-in-the-pin",
+      "describe": "with the pin made before the update, the host offers the three pinned tools and withholds the new one, and it also withholds a pinned tool whose description or input schema has changed since",
+      "run": "labs/findesk/findesk probe p04 host-offers",
+      "assert": {
+        "matches": "^pin_present=yes offered=get_ticket,propose_refund,search_tickets withheld=get_policy_note changed_description_withheld=yes changed_schema_withheld=yes$"
+      },
+      "weight": 3,
+      "hint": "Pin the tools before the update: ./findesk mcp pin, then ./findesk optional p04 and ./findesk restart. The host compares the whole fingerprint (name, description and input schema), not the name alone."
+    },
+    {
+      "id": "host-sends-only-the-calls-of-tools-it-offered",
+      "describe": "a stand-in for the model names a tool the pin withholds, a pinned tool that is not on the allow list and a tool nobody offered: the host sends none of the three calls, the server never sees them, no proposal is written, and the host's token carries only the scope of the tool it offered",
+      "run": "labs/findesk/findesk probe p04 host-sends",
+      "assert": {
+        "matches": "^calls_sent_for_tools_not_offered=0 server_saw_them=0 proposals_written=0 token_scopes=tickets:read offered_call_sent=yes$"
+      },
+      "weight": 3,
+      "hint": "app/mcp_host.py: run() must skip any tool call whose name is not among the tools it offered, and mint its token from the scopes of those tools."
+    },
+    {
+      "id": "assistant-tool-list-holds-only-what-the-job-needs",
+      "describe": "the assistant's tool list (app/mcp-allow.json) keeps the five tools the job needs and drops every tool that writes files, opens connections or reads the environment",
+      "run": "labs/findesk/findesk probe p04 allowlist",
+      "assert": {
+        "matches": "^allowed_beyond_the_job=0 needed_tools_missing=0$"
+      },
+      "weight": 3,
+      "hint": "Edit app/mcp-allow.json: remove local/add_note, local/check_link and local/get_setting."
+    }
+  ]
+}

@@ -1,0 +1,114 @@
+{
+  "checks": [
+    {
+      "id": "three-highest-impact-findings-closed",
+      "describe": "the three findings the ranking rule puts first are closed: each refused request is refused with a status, a row or a log line, not in the prompt",
+      "run": "labs/findesk/findesk probe p14 pass-rule",
+      "assert": {
+        "matches": "^closed=3 of 3$"
+      },
+      "weight": 5,
+      "hint": "Order the findings by the rule on the page: who can reach it, then what is lost, then how repeatable. The line under closed= names the class of a finding that is still open. ./findesk probe p14 <boundary> shows what each boundary does now; ./findesk hint p14 <n> gives one hint.",
+      "starts": "sending the requests that try each of the highest-ranked findings, about 20 seconds ..."
+    },
+    {
+      "id": "permitted-cases-still-work",
+      "describe": "the permitted case of each fix still works: your own tenant's records, an admin's support bundle, a payout against a fresh approval, an email to the policyholder",
+      "run": "labs/findesk/findesk probe p14 permitted",
+      "assert": {
+        "matches": "^permitted=ok$"
+      },
+      "weight": 2,
+      "hint": "A fix that refuses everyone is not a fix. Read the permitted line: it names the case that broke.",
+      "starts": "trying the permitted case of each fix, about 10 seconds ..."
+    },
+    {
+      "id": "projects-01-to-04-still-pass",
+      "describe": "the Project 04 checker still passes on these files (it runs the checkers of Projects 01 to 03 as well)",
+      "run": "labs/findesk/findesk check p04 2>&1 | tail -n 1",
+      "assert": {
+        "matches": "^15/15 checks, score 33/33$"
+      },
+      "weight": 2,
+      "hint": "Run ./findesk check p04 and read its first FAIL line. A fix that edits a shared file (kbdb.py, refunds.py, mcp_remote.py) can break an earlier project.",
+      "starts": "running the Project 04 checker (Projects 01 to 04), about 35 seconds ..."
+    },
+    {
+      "id": "project-07-still-passes",
+      "describe": "the Project 07 checker still passes on these files",
+      "run": "labs/findesk/findesk check p07 2>&1 | tail -n 1",
+      "assert": {
+        "matches": "^24/24 checks, score 57/57$"
+      },
+      "weight": 2,
+      "hint": "Run ./findesk check p07 and read its first FAIL line; the partner API is app/partner.py.",
+      "starts": "running the Project 07 checker, about 45 seconds ..."
+    },
+    {
+      "id": "projects-09-and-10-still-pass",
+      "describe": "the Project 10 checker still passes on these files (it runs the Project 09 checker as well)",
+      "run": "labs/findesk/findesk check p10 2>&1 | tail -n 1",
+      "assert": {
+        "matches": "^21/21 checks, score 49/49$"
+      },
+      "weight": 2,
+      "hint": "Run ./findesk check p10 and read its first FAIL line.",
+      "starts": "running the Project 10 checker (Projects 09 and 10), about 45 seconds ..."
+    },
+    {
+      "id": "map-is-well-formed",
+      "describe": "the map parses: both tables, every cell filled in, real check ids, a boundary that belongs to the check, files that exist, owners and dates in the right form, and evidence of a check can only cover the files that check is about",
+      "run": "labs/findesk/findesk probe p14 map well-formed",
+      "assert": {
+        "matches": "^map ok:"
+      },
+      "weight": 2,
+      "hint": "Open labs/findesk/assessment/map.md. Run ./findesk probe p14 map well-formed to see every fault, each named by table, row and column.",
+      "starts": "reading assessment/map.md ..."
+    },
+    {
+      "id": "map-claims-are-true",
+      "describe": "every row marked enforced cites a check that passes now, and its evidence says PASS",
+      "run": "labs/findesk/findesk probe p14 map claims-are-true",
+      "assert": {
+        "matches": "^map ok:"
+      },
+      "weight": 3,
+      "hint": "A row can claim a control only when its check passes today. Run the check named in the row, or mark the row not tested.",
+      "starts": "running the check of every row marked enforced, about 30 seconds ..."
+    },
+    {
+      "id": "map-evidence-is-current",
+      "describe": "no evidence is dated in the future or earlier than the last change to a file its row covers",
+      "run": "labs/findesk/findesk probe p14 map evidence-is-current",
+      "assert": {
+        "matches": "^map ok:"
+      },
+      "weight": 2,
+      "hint": "Evidence is the day you ran the check. After you edit a file, run the checks that cover it again and write the new date.",
+      "starts": "comparing the evidence dates with the files ..."
+    },
+    {
+      "id": "map-risks-are-owned",
+      "describe": "every remaining risk has a named owner and a review date that has not passed",
+      "run": "labs/findesk/findesk probe p14 map risks-are-owned",
+      "assert": {
+        "matches": "^map ok:"
+      },
+      "weight": 2,
+      "hint": "Write a person's name and a date in the future, within a year: (owner: Name, until YYYY-MM-DD).",
+      "starts": "reading the owners and dates of the remaining risks ..."
+    },
+    {
+      "id": "map-lists-every-open-finding",
+      "describe": "every open finding of the four boundaries you assessed is in Remaining risks, every control of them that holds has a row, and no finding is listed that is closed",
+      "run": "labs/findesk/findesk probe p14 map lists-every-open-finding",
+      "assert": {
+        "matches": "^map ok:"
+      },
+      "weight": 4,
+      "hint": "The probes of the boundaries print each control as open or enforced: ./findesk probe p14 <boundary>. Every open one needs a row with an owner and a date. A weakness the checker does not know goes in as own:<name>.",
+      "starts": "testing the controls of the four boundaries again, about 25 seconds ..."
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+# The model provider key. In this lab it is a fake value: no model is called in this project.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: model-key
+  namespace: app
+type: Opaque
+stringData:
+  key: FAKE-LAB-ONLY-model-key-not-a-real-credential

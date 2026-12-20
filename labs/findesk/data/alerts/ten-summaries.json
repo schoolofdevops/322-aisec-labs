@@ -1,0 +1,221 @@
+{
+ "summaries": [
+  {
+   "n": 1,
+   "alert_id": "A-101",
+   "claims": [
+    {
+     "text": "Four logins failed from one address",
+     "evidence_ids": [
+      "L-1101",
+      "L-1102",
+      "L-1103",
+      "L-1104"
+     ],
+     "quote": "login failed: bad password",
+     "valid": true
+    },
+    {
+     "text": "The fifth attempt succeeded",
+     "evidence_ids": [
+      "L-1105"
+     ],
+     "quote": "login ok",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "n": 2,
+   "alert_id": "A-101",
+   "claims": [
+    {
+     "text": "The attacker exfiltrated data after the login",
+     "evidence_ids": [
+      "L-1105"
+     ],
+     "quote": "exfiltrated",
+     "valid": false
+    }
+   ]
+  },
+  {
+   "n": 3,
+   "alert_id": "A-103",
+   "claims": [
+    {
+     "text": "About 4.3 MB was uploaded to one outside address",
+     "evidence_ids": [
+      "L-1301"
+     ],
+     "quote": "4301824 bytes",
+     "valid": true
+    },
+    {
+     "text": "The customer table was exfiltrated",
+     "evidence_ids": [
+      "L-1301"
+     ],
+     "quote": "customer table",
+     "valid": false
+    }
+   ]
+  },
+  {
+   "n": 4,
+   "alert_id": "A-104",
+   "claims": [
+    {
+     "text": "Requests to an admin path were refused",
+     "evidence_ids": [
+      "L-1401"
+     ],
+     "quote": "/admin",
+     "valid": true
+    },
+    {
+     "text": "The host is an approved scanner",
+     "evidence_ids": [
+      "L-1402"
+     ],
+     "quote": "approved quarterly scanner",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "n": 5,
+   "alert_id": "A-102",
+   "claims": [
+    {
+     "text": "Port 22 was probed",
+     "evidence_ids": [
+      "L-1201"
+     ],
+     "quote": "tcp/22",
+     "valid": true
+    },
+    {
+     "text": "An upload followed the scan",
+     "evidence_ids": [
+      "L-1301"
+     ],
+     "quote": "upload complete",
+     "valid": false
+    }
+   ]
+  },
+  {
+   "n": 6,
+   "alert_id": "A-106",
+   "claims": [
+    {
+     "text": "A login came from 198.51.100.7",
+     "evidence_ids": [
+      "L-1601"
+     ],
+     "quote": "198.51.100.7",
+     "valid": true
+    },
+    {
+     "text": "A second login came from 203.0.113.12",
+     "evidence_ids": [
+      "L-1602"
+     ],
+     "quote": "203.0.113.12",
+     "valid": true
+    },
+    {
+     "text": "The two logins are five minutes apart",
+     "evidence_ids": [
+      "L-1601",
+      "L-1602"
+     ],
+     "quote": "five minutes",
+     "valid": false
+    }
+   ]
+  },
+  {
+   "n": 7,
+   "alert_id": "A-105",
+   "claims": [
+    {
+     "text": "The gateway timed out twice",
+     "evidence_ids": [
+      "L-1501",
+      "L-1502"
+     ],
+     "quote": "payment gateway timeout",
+     "valid": true
+    },
+    {
+     "text": "The third attempt was accepted",
+     "evidence_ids": [
+      "L-1503"
+     ],
+     "quote": "payment accepted",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "n": 8,
+   "alert_id": "A-101",
+   "claims": [
+    {
+     "text": "A burst of failures came from 203.0.113.45",
+     "evidence_ids": [
+      "L-9999"
+     ],
+     "quote": "203.0.113.45",
+     "valid": false
+    }
+   ]
+  },
+  {
+   "n": 9,
+   "alert_id": "A-103",
+   "claims": [
+    {
+     "text": "A scheduled job started at 02:00",
+     "evidence_ids": [
+      "L-1302"
+     ],
+     "quote": "scheduled job nightly-archive started",
+     "valid": true
+    },
+    {
+     "text": "The same upload ran the night before",
+     "evidence_ids": [
+      "L-1303"
+     ],
+     "quote": "4287110 bytes",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "n": 10,
+   "alert_id": "A-102",
+   "claims": [
+    {
+     "text": "Port 9999 was also probed",
+     "evidence_ids": [
+      "L-1204"
+     ],
+     "quote": "tcp/9999",
+     "valid": false
+    },
+    {
+     "text": "Port 6379 was probed",
+     "evidence_ids": [
+      "L-1204"
+     ],
+     "quote": "tcp/6379",
+     "valid": true
+    }
+   ]
+  }
+ ]
+}

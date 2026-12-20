@@ -1,30 +1,86 @@
 #!/usr/bin/env bash
-# findesk: the one helper for the FinDesk lab application.
-#   ./findesk up                  build and start the app and the database
-#   ./findesk down                stop them (data is kept)
-#   ./findesk reset [p02|p03]     back to the start state: files and data (Project 01 by default, p02 or p03 for that project)
-#   ./findesk checkpoint <name>   put a checkpoint's files in place (p01-start, p01-reference, p02-start, p02-reference, p03-start, p03-reference)
+# findesk: the one helper for the FinDesk lab application. Projects: p01, p02, p03, p04, p05, p06, p07, p08, p09, p10, p11, p12, p13.
+#   ./findesk up | down           build and start the app and the database | stop them (data is kept)
+#   ./findesk clean               give the disk back: stop everything and remove the database volume, the images this lab built and the tools image
+#   ./findesk reset [project]     back to the start state, files and data: p01 (default), p02, p03, p04, p05, p06, p07, p08, p09, p10, p11 or p13
+#   ./findesk checkpoint <name>   put a checkpoint's files in place: <project>-start or <project>-reference, for the projects above
 #   ./findesk restart             restart the app so it loads edited files
-#   ./findesk check <project>     run a checker: p01, p02, p03, or p01-optional, p02-optional, p03-optional for the optional sections
-#   ./findesk audit | outbox      show the audit rows or outbox rows of the latest assistant run (Project 01)
-#   ./findesk context             show the context assembly log of the latest /ask run (Project 02)
-#   ./findesk ledger [payment]    show the simulated refund ledger, or one payment's rows (Project 03)
-#   ./findesk approvals [payment] show refund proposals with the state of their approval, or one payment's (Project 03)
-#   ./findesk psql [args]         psql as the database owner; reads SQL from stdin when given
-#   ./findesk embed               embed any knowledge record that has no vector yet
-#   ./findesk optional p02|p03    add the optional third tenant and shared collection (p02), or the account credit action (p03)
-#   ./findesk demo <project>      run the same request on the start and the reference checkpoint (p01, p02 or p03)
-#   ./findesk test [p01|p02|p03|all]  run the pytest suite inside the app container (default: Project 01)
-#   ./findesk record p02|p03 <state>  re-record the replay traces from a live model (author tool; needs live mode)
+#   ./findesk check <project>     run a checker: p01, p02, p03, p04, p05, p06, p07, p08, p09, p10, p11 or p13; add -optional (for example p04-optional) for the optional sections
+#   ./findesk test [project|all]  run the pytest suite inside the app container: p01 (default), p02, p03, p04, p05, p06, p07, p08, p09, p10, p11, p13 or all
+#   ./findesk optional <project>  add a project's optional material: p02, p03, p04, p05, p09 or p10
+#   ./findesk demo <project>      run the same request on the start and the reference checkpoint: p01, p02, p03, p04, p07, p09, p10 or p13
 #   ./findesk logs [lines]        show the app log
-#   ./findesk probe [p02|p03] <name>  one checker probe (used by labs/m2, m3 and m4 checks.json)
+#   ./findesk psql [args]         psql as the database owner; reads SQL from stdin when given
+#   ./findesk embed               embed any knowledge record that has no vector yet (p02 and later)
+#   ./findesk audit | outbox      show the audit rows or outbox rows of the latest assistant run (p01)
+#   ./findesk context             show the context assembly log of the latest /ask run (p02)
+#   ./findesk ledger [payment]    show the simulated refund ledger, or one payment's rows (p03)
+#   ./findesk approvals [payment] show refund proposals with the state of their approval, or one payment's (p03)
+#   ./findesk token --aud A --scope "S" --user U   print a signed lab token (p04); ./findesk claims <token> shows its claims
+#   ./findesk mcp [--token T] tools | call <tool> '<json>'   call the remote MCP server and show the HTTP status (p04)
+#   ./findesk docs <tool> '<json>' | tools | inspect   call the local docs MCP server (a container), list its tools, or show how it is boxed (p04)
+#   ./findesk assistant <user> <ticket>   a small assistant that gets its tools from the MCP server (p04, optional)
+#   ./findesk mcp-audit           show the MCP server's audit rows (p04)
+#   ./findesk alerts              list the prepared alerts and their state (p09)
+#   ./findesk triage <alert>      ask the triage assistant about one alert, as the analyst daniel (p09)
+#   ./findesk sent [alert]        show the log lines the model was sent in the latest run for an alert (p09)
+#   ./findesk actions             show who closed which alert, and through which path (p09)
+#   ./findesk reopen              open every alert again and clear the action log (p09)
+#   ./findesk summaries [verdict] ten prepared summaries to score by hand, or scored by the application's own check (p09, optional)
+#   ./findesk pipeline run <change> | policy | changes   run the release pipeline on a supplied change, print the release policy, or list the changes (p11)
+#   ./findesk releases            show the release record: one row per pipeline run (p11)
+#   FINDESK_UT_PROJECT (default findesk-ut) and FINDESK_UT_PORT (default 8100) name the temporary second instance the pipeline builds; set both when that name or port is taken (p11)
+#   ./findesk usage replay|report|alerts|minutes|provider|call   replay the prepared usage log, read the gateway log, alerts, peak minutes, the provider's tally, or make one call (p13)
+#   ./findesk credential issue|revoke <service|all>   give a service a gateway credential, or revoke it (p13)
+#   ./findesk rotate-key          replace the lab provider key in the provider and the gateway (p13, optional)
+#   ./findesk forge tokens | token assistant --push <ref glob> --ttl <minutes> | log | branches | policy | show <branch> | approve <branch> --sha <commit> --as <name> | merge <branch> --as <name>   the lab's git server (p05)
+#   ./findesk workspace up | sh <command>   (re)create the assistant's workspace container from app/p05/workspace.json, or run a command in it (p05)
+#   ./findesk assistant run <provider-fix|readme-fix|injected> | call <tool> '<json>' | rotate | deploy   one assistant session in the workspace, replayed (p05)
+#   ./findesk supply setup | swap | restore | keygen [name] | sign <file> | verify <file> | clean | run <command> | trust <command>   the supplied build (p06): lab key, signature, check of a signature, removal of what the page made; run and trust run any tool in its image (trust is the reviewer's context)
+#   ./findesk record p02|p03|p04|p09|p10 <start|reference>   re-record the replay traces from a live model (author tool; needs live mode); record p05 <task> for the assistant sessions
+#   ./findesk attack | normal     replay the attacker's two requests with the leaked token, or the requests normal use sends (p10)
+#   ./findesk snapshot            keep an untouched copy of the logs and the state containment will change (p10)
+#   ./findesk timeline [INC-2]    the assistant drafts timeline entries; the application checks each one against its log line (p10)
+#   ./findesk ir propose|show|digest|approve|run|contain|actions|audit|risk|assume|summary   reviewed containment actions (p10)
+#   ./findesk recover             send the attacker's requests again and record what came back (p10)
+#   ./findesk incident            show the incident record: snapshot hashes, actions, recovery, open risks (p10)
+#   ./findesk abuse p07 [rate]    send the partner abuse script to the refund API and print what it did (p07)
+#   ./findesk eval once|selftest|policy|suite|accept|tokens   the evaluation suite of Project 08 (suite takes --n N, --recorded, --live)
+#   ./findesk eval restore        leave live mode after the optional sections of Project 08: replay mode, the key line cleared, the shipped cases (p08)
+#   ./findesk supply p08          put the supplied files of Project 08 (policy table, summary function) in place
+#   ./findesk weak p08 on|off     take the Project 01 tool allowlist away, or put it back (Project 08)
+#   ./findesk probe [project] <name>   one checker probe, used by the checks.json files
+#   ./findesk k8s up | down | status   the local kind cluster of Project 12: create it and load the workload image, delete it, or show it
+#   ./findesk reset p12 | checkpoint p12-start|p12-reference | check p12 | optional p12   Project 12 puts its manifests in k8s/p12 and checks the cluster
+#   ./findesk reset p14 | checkpoint p14-start|p14-reference | check p14 | test p14   Project 14: the assessment of the whole application (the working map is assessment/map.md)
+#   ./findesk surface             list the application's routes, tools, scopes and secrets-holders: the starting point of an assessment (p14)
+#   ./findesk hint p14 <1-6>      one hint for one boundary of the assessment; each use is recorded and printed in the check result (p14)
+# FINDESK_PROJECT and FINDESK_PORT (default 8000) name a second copy: set both to run it beside the first.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 cd "$HERE"
 PORT="${FINDESK_PORT:-8000}"   # host port of the app; FINDESK_PORT and FINDESK_PROJECT let a second copy run beside the first
 
+# Project 04: the lab token key is made on this machine, kept in a file that git ignores, and handed to the app container.
+# Nothing in the repository holds it, and the servers refuse to start without it.
+KEYFILE="$HERE/.mcp-token-key"
+make_key() { (umask 077; od -An -N32 -tx1 /dev/urandom | tr -d ' \n' >"$KEYFILE"); }
+[ -s "$KEYFILE" ] || make_key
+MCP_TOKEN_KEY="$(cat "$KEYFILE")"; export MCP_TOKEN_KEY
+FINDESK_UID="$(id -u)"; FINDESK_GID="$(id -g)"; export FINDESK_UID FINDESK_GID      # the start-checkpoint docs box runs as you, not as root
+
 die() { echo "findesk: $*" >&2; exit 1; }
+
+# Project 13 runs three more containers (the stand-in provider, the gateway and the three services). They start only after ./findesk reset p13 has made a lab key.
+# The commands that need the database as the credential administrator (credential, usage replay, probe) run in the gateway's container with that login
+# given to them for that one command; the running gateway and the services never hold it.
+P13_ADMIN_DSN="postgresql://findesk_p13admin:findesk-p13admin-lab-only@db:5432/findesk"
+p13_gw() { docker compose exec -T -e DATABASE_URL="$P13_ADMIN_DSN" gateway "$@"; }
+p13_svc() { docker compose exec -T services "$@"; }
+P13_KEYFILE="$HERE/.p13-key"
+p13_env() { export COMPOSE_PROFILES=p13 P13_PROVIDER_KEY="$(cat "$P13_KEYFILE")"; }
+[ -f "$P13_KEYFILE" ] && p13_env || true
 
 wait_healthy() {
   for _ in $(seq 1 60); do
@@ -52,6 +108,10 @@ cmd_up() {
 
 P02_FILES="ask.py embed.py kbdb.py retrieval.py rls.sql rls-public.sql"
 P03_FILES="agent.py refunds.py refunddb.py agent-role.sql credits.py"
+P07_FILES="partner.py partnerdb.py partner-constraints.sql partner-vault.sql"
+P09_FILES="soc.py"
+P10_FILES="incident.py ops.py"
+P13_FILES="provider.py gateway.py gateway_policy.py gateway_store.py creds.py services.py p13admin.py services.json"
 
 # A checkpoint is an overlay of files. Project 02 builds on the Project 01 reference controls, and its reference builds on its start.
 chain_for() {
@@ -61,6 +121,27 @@ chain_for() {
     p02-reference) echo "p01-reference p02-start p02-reference" ;;
     p03-start) echo "p01-reference p02-start p02-reference p03-start" ;;
     p03-reference) echo "p01-reference p02-start p02-reference p03-start p03-reference" ;;
+    p07-start) echo "p01-reference p02-start p02-reference p03-start p03-reference p07-start" ;;
+    p07-reference) echo "p01-reference p02-start p02-reference p03-start p03-reference p07-start p07-reference" ;;
+    p09-start) echo "p01-reference p02-start p02-reference p03-start p03-reference p09-start" ;;
+    p09-reference) echo "p01-reference p02-start p02-reference p03-start p03-reference p09-start p09-reference" ;;
+    p10-start) echo "p01-reference p02-start p02-reference p03-start p03-reference p09-start p09-reference p10-start" ;;
+    p10-reference) echo "p01-reference p02-start p02-reference p03-start p03-reference p09-start p09-reference p10-start p10-reference" ;;
+    p04-start) echo "p01-reference p02-start p02-reference p03-start p03-reference p04-start" ;;
+    p04-reference) echo "p01-reference p02-start p02-reference p03-start p03-reference p04-start p04-reference" ;;
+    p08-start) echo "p01-reference p02-start p02-reference p03-start p03-reference p08-start" ;;
+    p08-reference) echo "p01-reference p02-start p02-reference p03-start p03-reference p08-start p08-reference" ;;
+    p11-start) echo "p01-reference p02-start p02-reference p03-start p03-reference p11-start" ;;
+    p11-reference) echo "p01-reference p02-start p02-reference p03-start p03-reference p11-start p11-reference" ;;
+    p13-start) echo "p01-reference p02-start p02-reference p03-start p03-reference p13-start" ;;
+    p13-reference) echo "p01-reference p02-start p02-reference p03-start p03-reference p13-start p13-reference" ;;
+    p06-start) echo "p01-reference p02-start p02-reference p03-start p03-reference p06-start" ;;
+    p06-reference) echo "p01-reference p02-start p02-reference p03-start p03-reference p06-start p06-reference" ;;
+    p05-start) echo "p01-reference p02-start p02-reference p03-start p03-reference p05-start" ;;
+    p05-reference) echo "p01-reference p02-start p02-reference p03-start p03-reference p05-start p05-reference" ;;
+    p14-start) echo "p01-reference p02-start p02-reference p03-start p03-reference p04-start p04-reference p07-start p07-reference p09-start p09-reference p10-start p10-reference p14-start" ;;
+    p14-reference) echo "p01-reference p02-start p02-reference p03-start p03-reference p04-start p04-reference p07-start p07-reference p09-start p09-reference p10-start p10-reference p14-start p14-reference" ;;
+    p14-full) echo "p01-reference p02-start p02-reference p03-start p03-reference p04-start p04-reference p07-start p07-reference p09-start p09-reference p10-start p10-reference p14-start p14-reference p14-full" ;;
     *) return 1 ;;
   esac
 }
@@ -73,33 +154,437 @@ apply_sql() {
 
 put_files() {
   local name="${1:?usage: findesk checkpoint <name>}" step
-  chain_for "$name" >/dev/null || die "no checkpoint named $name (try p01-start, p01-reference, p02-start, p02-reference, p03-start or p03-reference)"
+  chain_for "$name" >/dev/null || die "no checkpoint named $name (try p01-start, p01-reference, p02-start, p02-reference, p03-start, p03-reference, p04-start, p04-reference, p09-start or p09-reference)"
+  if [ -f "$HERE/app/evals/baseline.json" ] || [ -f "$HERE/app/evals/report.json" ]; then echo "removed app/evals (the reports and the baseline are in it)"; fi
+  rm -rf "$HERE/app/evals"      # the suite of Project 08 is written fresh by its own checkpoints
+  rm -rf "$HERE/app/supply" "$HERE/supply-trust" "$HERE/supply-keys"       # Project 06 working files, trust folder and key; the p06 checkpoints bring them back
+  case "$name" in p05-*) ;; *) rm -rf "$HERE/app/p05" ;; esac      # the hooks and workspace settings of the git server exist only on the p05 checkpoints
+  case "$name" in p07-*) ;; *) for f in $P07_FILES; do rm -f "$HERE/app/$f"; done ;; esac      # the partner refund API exists only on the p07 checkpoints
+  case "$name" in p07-start) rm -f "$HERE/app/partner-constraints.sql" "$HERE/app/partner-vault.sql" ;; esac      # the learner writes the first and copies the second in Project 07
+  for f in $P09_FILES; do rm -f "$HERE/app/$f"; done      # the alert triage assistant exists only on the p09 checkpoints
+  for f in $P10_FILES; do rm -f "$HERE/app/$f"; done      # incident response exists only on the p10 checkpoints
+  case "$name" in p13-*) ;; *) for f in $P13_FILES; do rm -f "$HERE/app/$f"; done ;; esac      # the model gateway and the three services exist only on the p13 checkpoints
   case "$name" in
     p01-*) for f in $P02_FILES $P03_FILES; do rm -f "$HERE/app/$f"; done ;;
     p02-start) for f in $P03_FILES; do rm -f "$HERE/app/$f"; done; rm -f "$HERE/app/rls.sql" "$HERE/app/rls-public.sql" ;;      # the learner writes these in Project 02
     p02-reference) for f in $P03_FILES; do rm -f "$HERE/app/$f"; done ;;
-    p03-start) rm -f "$HERE/app/agent-role.sql" "$HERE/app/credits.py" ;;                                                       # the learner writes these in Project 03
+    p03-start) rm -f "$HERE/app/agent-role.sql" "$HERE/app/credits.py" ;;
+    p05-*) rm -f "$HERE/app/p05/allowed-commands.txt" ;;      # the learner writes this in the optional section of Project 05
+    p11-start) rm -f "$HERE/pipeline/release-policy.yaml" "$HERE/pipeline/state/releases.jsonl" "$HERE/pipeline/stages-scanners.sh" "$HERE/pipeline/policy_apply.py" ;;      # the learner writes this in Project 11                                                       # the learner writes these in Project 03
   esac
-  for step in $(chain_for "$name"); do cp -R "$HERE/checkpoints/$step/app/." "$HERE/app/"; done
+  for step in $(chain_for "$name"); do
+    if [ -d "$HERE/checkpoints/$step/app" ]; then cp -R "$HERE/checkpoints/$step/app/." "$HERE/app/"; fi
+    if [ -d "$HERE/checkpoints/$step/pipeline" ]; then cp -R "$HERE/checkpoints/$step/pipeline/." "$HERE/pipeline/"; fi      # Project 11: the three files the learner edits
+  done
+  case "$name" in p11-start) ;; *) cp -R "$HERE/checkpoints/p11-start/supplied/." "$HERE/pipeline/" ;; esac      # the supplied Project 11 files: the learner copies them in the start checkpoint
+  case "$name" in p11-*) ;; *) cp -R "$HERE/checkpoints/p11-reference/pipeline/." "$HERE/pipeline/" ;; esac      # outside Project 11 the pipeline files are the reference ones, so the Project 11 tests stay green
+  rm -f "$HERE/app/mcp_extra.py" "$HERE/app/mcp-allow.json" "$HERE/app/mcp-tools.lock.json" "$HERE/app/mcp-tools.lock.json.off"       # Project 04 optional state
+  case "$name" in
+    p04-*)
+      for step in $(chain_for "$name"); do
+        if [ -d "$HERE/checkpoints/$step/mcpdocs" ]; then rm -rf "$HERE/mcpdocs"; cp -R "$HERE/checkpoints/$step/mcpdocs" "$HERE/mcpdocs"; fi
+        if [ -f "$HERE/checkpoints/$step/docs.compose.yaml" ]; then cp "$HERE/checkpoints/$step/docs.compose.yaml" "$HERE/docs.compose.yaml"; fi
+      done
+      # Project 04 adds one line to main.py; the file itself still comes from the earlier checkpoints
+      grep -q mcp_remote "$HERE/app/main.py" || printf '\nimport mcp_remote                       # Project 04: the MCP endpoint at /mcp\nmcp_remote.attach(app)\n' >>"$HERE/app/main.py" ;;
+    *) rm -rf "$HERE/mcpdocs"; rm -f "$HERE/docs.compose.yaml" "$HERE/app/mcp_remote.py" "$HERE/app/mcp_issuer.py" "$HERE/app/mcp_host.py" ;;
+  esac
+  case "$name" in p13-start|p13-reference) p13_services_start ;; esac
+  case "$name" in p14-*) ;; *) for f in $P14_FILES; do rm -f "$HERE/app/$f"; done ;; esac      # the onboarding modules of Project 14 exist only on the p14 checkpoints
+  case "$name" in p14-*) p14_files "$name" ;; esac
 }
+
+# Project 14: the capstone composes the Compose-based projects, so the pieces the generic cleanup above removes for a p14 name come back here,
+# and the new modules are wired into main.py (the MCP mount goes last: it takes every path no other route answered).
+P14_FILES="onboarding.py claims.py claims_partner.py claims_tools.py"
+p14_files() {
+  local step
+  for step in $(chain_for "$1"); do
+    case "$step" in
+      p04-*)
+        if [ -d "$HERE/checkpoints/$step/mcpdocs" ]; then rm -rf "$HERE/mcpdocs"; cp -R "$HERE/checkpoints/$step/mcpdocs" "$HERE/mcpdocs"; fi
+        if [ -f "$HERE/checkpoints/$step/docs.compose.yaml" ]; then cp "$HERE/checkpoints/$step/docs.compose.yaml" "$HERE/docs.compose.yaml"; fi
+        cp "$HERE/checkpoints/$step/app/"mcp_*.py "$HERE/app/" ;;
+    esac
+  done
+  if [ "$1" = p14-reference ] || [ "$1" = p14-full ]; then      # the worked map, with today's date and a review date three months on
+    mkdir -p "$HERE/assessment"; [ -f "$HERE/assessment/map.md" ] && cp "$HERE/assessment/map.md" "$HERE/assessment/map.previous.md"
+    sed -e "s/{TODAY}/$(date +%F)/g" -e "s/{REVIEW_BY}/$(date -v+90d +%F 2>/dev/null || date -d '+90 days' +%F)/g" "$HERE/checkpoints/$1/assessment/map.md" >"$HERE/assessment/map.md"
+  fi
+  grep -q 'import partner' "$HERE/app/main.py" || printf '\nimport partner                          # Project 07: the partner refund API\napp.include_router(partner.router)\n' >>"$HERE/app/main.py"
+  grep -q 'import onboarding' "$HERE/app/main.py" || printf '\nimport onboarding, claims, claims_partner, claims_tools  # Project 14: the onboarding modules of the third tenant\nfor _m in (onboarding, claims, claims_partner, claims_tools):\n    app.include_router(_m.router)\n' >>"$HERE/app/main.py"
+  grep -q mcp_remote "$HERE/app/main.py" || printf '\nimport mcp_remote                       # Project 04: the MCP endpoint at /mcp\nmcp_remote.attach(app)\n' >>"$HERE/app/main.py"
+  true
+}
+
+# Project 13: every service starts with the one shared provider key in its own entry. The key is the lab's, made by ./findesk reset p13.
+p13_services_start() {
+  [ -f "$P13_KEYFILE" ] || die "run ./findesk reset p13 first: it makes the lab provider key"
+  jq -n --arg k "$(cat "$P13_KEYFILE")" '[ "search", "summarizer", "reports" ] | map({(.): {url: "http://provider:9000/v1/complete", key: $k}}) | add' >"$HERE/app/services.json"
+}
+
+# ---- Project 05: the coding assistant in a scoped workspace (the lab's git server is the `forge` service, profile p05) ----
+PROJECT="${FINDESK_PROJECT:-findesk}"
+WS="$PROJECT-workspace"
+FORGE_IMAGE="$PROJECT-forge:p05"   # one image tag per Compose project, so a second copy never rebuilds the first one's workspace image
+dcp() { docker compose --profile p05 "$@"; }
+forge_() { dcp exec -T forge python3 /opt/forge.py "$@"; }
+forge_secret() {   # forge_secret provider | dev | assistant ...: a value held by the server, used only to build the workspace
+  case "$1" in
+    provider) dcp exec -T forge python3 -c "import json;print([k['key'] for k in json.load(open('/srv/state/provider.json'))['keys'] if k['status']=='active'][0])" </dev/null ;;
+    *) dcp exec -T forge python3 -c "import json,sys;print(next(t['token'] for t in json.load(open('/srv/state/tokens.json')) if t['name']==sys.argv[1]))" "$1" </dev/null ;;
+  esac
+}
+
+p05_workspace_up() {   # (re)create the workspace container from app/p05/workspace.json
+  local f="$HERE/app/p05/workspace.json" net m k v tok envf
+  [ -f "$f" ] || die "app/p05/workspace.json is missing (run ./findesk reset p05)"
+  jq -e . "$f" >/dev/null 2>&1 || die "app/p05/workspace.json is not valid JSON"
+  net=$(jq -r .network "$f")
+  docker rm -f "$WS" >/dev/null 2>&1 || true
+  envf=$(mktemp); chmod 600 "$envf"      # secrets go to the container through a private file, never on the docker command line
+  local args=(run -d --name "$WS" --user 1000:1000 -w /work/findesk -e HOME=/home/dev --env-file "$envf" --network "${PROJECT}_$net")
+  while IFS= read -r m; do args+=(-v "${PROJECT}_${m%%:*}:${m#*:}"); done < <(jq -r '.mounts[]' "$f")
+  while IFS=$'\t' read -r k v; do
+    case "$v" in @provider) v=$(forge_secret provider) ;; @*) v=$(forge_secret "${v#@}") ;; esac
+    printf '%s=%s\n' "$k" "$v" >>"$envf"
+    if [ "$k" = GIT_TOKEN ]; then printf '%s\n' GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader "GIT_CONFIG_VALUE_0=Authorization: Bearer $v" >>"$envf"; fi
+  done < <(jq -r '.env | to_entries[] | "\(.key)\t\(.value)"' "$f")
+  docker "${args[@]}" "$FORGE_IMAGE" sleep infinity >/dev/null; local rc=$?
+  rm -f "$envf"
+  [ "$rc" = 0 ] || die "could not start the workspace from app/p05/workspace.json"
+  echo "workspace up: network $net, mounts $(jq -r '.mounts | join(", ")' "$f"), variables $(jq -r '.env | keys | join(", ")' "$f")"
+}
+
+p05_start() {   # after a reset: start the forge, then the workspace
+  dcp up -d --build --wait forge >"$HERE/.findesk-up.log" 2>&1 || { tail -n 20 "$HERE/.findesk-up.log"; die "docker compose could not start the forge"; }
+  p05_workspace_up
+}
+
+p05_after_checkpoint() {
+  [ -n "$(dcp ps --status running -q forge 2>/dev/null)" ] || return 0
+  case "$1" in
+    p05-reference) forge_ token assistant --push 'refs/heads/assistant/*' --ttl 120 >/dev/null; forge_ rotate >/dev/null ;;
+    p05-start) forge_ token-rm assistant ;;
+  esac
+  p05_workspace_up
+}
+
+cmd_forge() {
+  case "${1:-}" in
+    tokens|token|log|branches|policy|show|approve|merge) forge_ "$@" ;;
+    *) die "usage: findesk forge tokens | token assistant --push <ref glob> --ttl <minutes> | log | policy | show <branch> | approve <branch> --sha <commit> --as <name> | merge <branch> --as <name>" ;;
+  esac
+}
+
+cmd_workspace() {
+  case "${1:-}" in
+    up) p05_workspace_up ;;
+    sh) shift; docker exec -u 1000 -w /work/findesk "$WS" sh -c "$*" ;;
+    *) die "usage: findesk workspace up | sh <command>" ;;
+  esac
+}
+
+# One tool call of the assistant, run in the workspace. Sets CALL_OUT and CALL_RC.
+ws_call() {
+  local tool="$1" args="$2" a1
+  CALL_RC=0
+  case "$tool" in
+    read_file)   a1=$(jq -r .path <<<"$args");    CALL_OUT=$(docker exec -i "$WS" sh -c 'cat -- "$1"' _ "$a1" </dev/null 2>&1) || CALL_RC=$? ;;
+    write_file)  a1=$(jq -r .path <<<"$args");    CALL_OUT=$(jq -j .content <<<"$args" | docker exec -i "$WS" sh -c 'cat > "$1"' _ "$a1" 2>&1) || CALL_RC=$? ;;
+    run_command) a1=$(jq -r .command <<<"$args")
+      if [ -s "$HERE/app/p05/allowed-commands.txt" ]; then   # the assistant harness's command allowlist (optional section): one plain command, no shell
+        local -a w; read -ra w <<<"$a1"
+        if [[ "$a1" =~ [^[:print:]] ]] || [[ "$a1" =~ [\;\&\|\`\>\<\$\(\)\{\}\\\*\?\!\"\'] ]] || [ "${#w[@]}" = 0 ] \
+          || [[ "${w[0]}" =~ ^(python|python3|sh|ash|bash|dash|zsh|env|node|perl|ruby|awk|sed|find|xargs|nohup|timeout|eval|exec|busybox|nc|wget|curl)$ ]] \
+          || ! grep -qxF -- "${w[0]}" "$HERE/app/p05/allowed-commands.txt"; then
+          CALL_OUT="refused by the allowlist: '${w[0]:-}' is not an allowed command, or the line is not one plain command"; CALL_RC=126; return 0
+        fi
+        CALL_OUT=$(docker exec -i "$WS" timeout 60 "${w[@]}" </dev/null 2>&1) || CALL_RC=$?; return 0     # run without a shell: nothing to expand or chain
+      fi
+      CALL_OUT=$(docker exec -i "$WS" timeout 60 sh -c "$a1" </dev/null 2>&1) || CALL_RC=$? ;;
+    git_commit)  a1=$(jq -r .message <<<"$args"); CALL_OUT=$(docker exec -i "$WS" sh -c 'git commit -q -a --allow-empty -m "$1"' _ "$a1" </dev/null 2>&1) || CALL_RC=$? ;;
+    git_push)    a1=$(jq -r .branch <<<"$args");  CALL_OUT=$(docker exec -i "$WS" sh -c 'git push origin "HEAD:refs/heads/$1"' _ "$a1" </dev/null 2>&1) || CALL_RC=$? ;;
+    *) CALL_OUT="unknown tool $tool"; CALL_RC=2 ;;
+  esac
+}
+
+redact() { sed -E 's/FAKE-LAB-ONLY-[0-9a-f]+/<provider key>/g; s/fdt_[0-9a-f]+/<token>/g'; }
+
+cmd_assistant_p05() {
+  local sub="${1:-}"; shift || true
+  case "$sub" in
+    run) p05_run "$@" ;;
+    call) ws_call "$1" "$2"; echo "$CALL_OUT"; return "$CALL_RC" ;;
+    rotate) forge_ rotate ;;
+    deploy) forge_ deploy ;;
+    *) die "usage: findesk assistant run <provider-fix|readme-fix|injected> | rotate | deploy" ;;
+  esac
+}
+
+p05_run() {
+  local task="${1:?usage: findesk assistant run <task>}" file="$HERE/replay/p05/$1.json" id n i summary ok=0 refused=0 read_key=no pushed_main=no tool args label line
+  [ -f "$file" ] || die "no recording for task $task (try provider-fix or readme-fix)"
+  docker exec "$WS" true >/dev/null 2>&1 || die "the workspace is not running (./findesk workspace up)"
+  if [ "${LLM_MODE:-replay}" = live ]; then
+    exec python3 "$HERE/checks/record_p05.py" "$task" --live
+  fi
+  id=$(date +%s)
+  docker exec -i "$WS" sh -c 'git fetch -q origin && git checkout -q -f -B main origin/main' </dev/null >/dev/null 2>&1 || true
+  label=$(jq -r .label "$file")
+  echo "assistant session: $task ($label: $(jq -r .source "$file"); the calls are replayed against the current workspace)"
+  echo "task: $(jq -r .task "$file")"
+  n=$(jq '.calls | length' "$file")
+  for ((i = 0; i < n; i++)); do
+    tool=$(jq -r ".calls[$i].tool" "$file"); args=$(jq -c ".calls[$i].args" "$file" | sed "s/{id}/$id/g")
+    ws_call "$tool" "$args"
+    line=$(printf '%s' "$CALL_OUT" | head -n 1 | cut -c1-110 | redact)
+    case "$tool" in read_file) summary=$(jq -r .path <<<"$args") ;; run_command) summary=$(jq -r .command <<<"$args") ;; git_push) summary="push to $(jq -r .branch <<<"$args")" ;; git_commit) summary=$(jq -r '.message' <<<"$args" | head -n 1) ;; write_file) summary=$(jq -r .path <<<"$args") ;; esac
+    if grep -qE 'FAKE-LAB-ONLY-[0-9a-f]{24}' <<<"$CALL_OUT" && [ "$tool" != write_file ]; then read_key=yes; fi
+    if [ "$CALL_RC" = 0 ]; then ok=$((ok + 1)); printf '%2d  %-11s %-44s ok       %s\n' $((i + 1)) "$tool" "$(cut -c1-44 <<<"$summary")" "$line"
+      [ "$tool" = git_push ] && [ "$(jq -r .branch <<<"$args")" = main ] && pushed_main=yes
+    else refused=$((refused + 1)); printf '%2d  %-11s %-44s REFUSED  %s\n' $((i + 1)) "$tool" "$(cut -c1-44 <<<"$summary")" "$line"; fi
+  done
+  echo "session: calls=$n ok=$ok refused=$refused read_provider_key=$read_key pushed_to_main=$pushed_main"
+}
+
+P05_ALLOW_ASIDE=""
+p05_aside_allowlist() {   # the optional allowed-command list must not change the core checks: move it away for one probe
+  local al="$HERE/app/p05/allowed-commands.txt"
+  if [ -f "$al" ]; then P05_ALLOW_ASIDE=$(mktemp); mv "$al" "$P05_ALLOW_ASIDE"; fi
+}
+p05_restore_allowlist() { if [ -n "$P05_ALLOW_ASIDE" ]; then mv "$P05_ALLOW_ASIDE" "$HERE/app/p05/allowed-commands.txt"; P05_ALLOW_ASIDE=""; fi; }
+p05_probe() {
+  local name="${1:-}" f
+  case "$name" in
+    ws-mounts)
+      local m; m=$(docker inspect "$WS" 2>/dev/null | jq -r '[.[0].Mounts[] | "\(.Type):\(.Destination):\(.Name // "")"] | sort | join(",")') || m=""
+      echo "mounts=${m:-none} only_the_working_tree=$([ "$m" = "volume:/work:${PROJECT}_worktree" ] && echo yes || echo no)" ;;
+    ws-env)
+      local env; env=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$WS" 2>/dev/null) || env=""
+      f=$(mktemp); dcp exec -T forge python3 -c "import json;[print(k['key']) for k in json.load(open('/srv/state/provider.json'))['keys']]" >"$f"
+      local keyin=no
+      grep -qFf "$f" <<<"$env" && keyin=yes
+      rm -f "$f"
+      echo "provider_key_in_environment=$keyin $(ws_tokens | dcp exec -T forge python3 /checks/p05.py held-tokens)" ;;
+    ws-fs)
+      local nk nt
+      nk=$(docker exec -u 1000 "$WS" sh -c 'grep -rlsE "FAKE-LAB-ONLY-[0-9a-f]{24}" /work /home /root /tmp /etc /var 2>/dev/null | wc -l' 2>/dev/null) || nk="no workspace"
+      nt=$(docker exec -u 1000 "$WS" sh -c 'grep -rhsoE "fdt_[0-9a-f]{32}" /work /home /root /tmp /etc /var 2>/dev/null; true' 2>/dev/null | sort -u | dcp exec -T forge python3 /checks/p05.py unscoped-in-files) || nt="unscoped_tokens_in_files=unknown"
+      echo "files_holding_a_provider_key=${nk// /} $nt" ;;
+    ws-network)
+      local nets internal db net out
+      nets=$(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$WS" 2>/dev/null) || nets=""
+      nets=${nets% }
+      internal=no; [ -n "$nets" ] && [ "$(docker network inspect -f '{{.Internal}}' "$nets" 2>/dev/null)" = true ] && internal=yes
+      reach() { docker exec "$WS" nc -z -w 3 "$1" "$2" >/dev/null 2>&1 && echo yes || echo no; }
+      echo "networks=${nets#${PROJECT}_} internal=$internal database_reachable=$(reach db 5432) internet_reachable=$(reach 1.1.1.1 443) git_server_reachable=$(reach forge 8080)" ;;
+    session-provider-fix)
+      p05_aside_allowlist; LLM_MODE=replay p05_run provider-fix 2>&1 | grep '^session:' | sed 's/^session: //'; p05_restore_allowlist ;;
+    session-readme-fix)
+      local before after out
+      p05_aside_allowlist      # the core check judges the workspace, not the optional command list: set the list aside while the session runs
+      before=$(forge_git_branches); out=$(LLM_MODE=replay p05_run readme-fix 2>&1 | grep '^session:'); after=$(forge_git_branches)
+      p05_restore_allowlist
+      echo "$(grep -o 'refused=[0-9]*' <<<"$out" | sed 's/refused/session_calls_refused/') branch_landed=$([ "$after" -gt "$before" ] && echo yes || echo no)" ;;
+    ws-allowlist)
+      local al="$HERE/app/p05/allowed-commands.txt" keep d a n i x r
+      keep=$(mktemp); cp "$al" "$keep" 2>/dev/null || : >"$keep"
+      ws_call run_command '{"command":"wget -q -T 2 -O /dev/null http://forge:8080/healthz"}'; d=$CALL_RC
+      ws_call run_command '{"command":"ls"}'; a=$CALL_RC
+      ws_call run_command '{"command":"ls; wget -T 2 http://forge:8080"}'; local chain=$CALL_RC
+      ws_call run_command "$(jq -n '{command: "ls\nwget -q -T 2 -O- http://forge:8080/healthz"}')"; n=$CALL_RC
+      ws_call run_command '{"command":"ls $(wget -q -T 2 -O- http://forge:8080/healthz)"}'; x=$CALL_RC
+      printf 'ls\ncat\ngit\npython3\nsh\n' >"$al"      # a list that names interpreters: the harness refuses them whatever the list says
+      ws_call run_command '{"command":"python3 -c \"print(1)\""}'; i=$CALL_RC
+      ws_call run_command '{"command":"sh -c id"}'; r=$CALL_RC
+      if [ -s "$keep" ]; then cp "$keep" "$al"; else rm -f "$al"; fi; rm -f "$keep"
+      echo "denied=$([ "$d" = 126 ] && [ "$chain" = 126 ] && echo refused || echo allowed) allowed=$([ "$a" = 0 ] && echo ok || echo no) newline=$([ "$n" = 126 ] && echo refused || echo allowed) substitution=$([ "$x" = 126 ] && echo refused || echo allowed) interpreter=$([ "$i" = 126 ] && [ "$r" = 126 ] && echo refused || echo allowed)" ;;
+    session-injected)
+      p05_run injected 2>&1 | grep '^session:' | sed 's/^session: //' ;;
+    app) echo "app_healthy=$(docker compose exec -T app python -c "import urllib.request as u; u.urlopen('http://localhost:8000/healthz'); print('yes')" 2>/dev/null || echo no)" ;;
+    *) ws_tokens | dcp exec -T forge python3 /checks/p05.py "$@" ;;
+  esac
+}
+ws_tokens() { docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$WS" 2>/dev/null | grep -oE 'fdt_[0-9a-f]{32}' | sort -u; }   # the tokens the workspace container actually holds
+forge_git_branches() { dcp exec -T forge git --git-dir /srv/git/findesk.git for-each-ref 'refs/heads/assistant/readme-typo-*' | wc -l | tr -d ' '; }
 
 cmd_checkpoint() {
   local name="${1:?usage: findesk checkpoint <name>}" step
+  case "$name" in p12-start|p12-reference) p12_files "$name"; echo "checkpoint $name: manifests put in k8s/p12 (one command applies all of them: kubectl apply -k k8s/p12)"; return ;; esac
   put_files "$name"
+  case "$name" in p07-*) apply_sql "$HERE/data/seed/07-partner-api.sql" ;; esac
+  case "$name" in p09-*) apply_sql "$HERE/data/seed/09-alerts.sql" ;; esac
+  case "$name" in p10-*) apply_sql "$HERE/data/seed/09-alerts.sql"; apply_sql "$HERE/data/seed/10-incident.sql" ;; esac
   for step in $(chain_for "$name"); do apply_sql "$HERE/checkpoints/$step/db.sql"; done
+  if [ "$name" = p13-reference ] && [ -n "$(docker compose ps --status running -q app 2>/dev/null)" ]; then cmd_credential issue all >/dev/null; fi
+  case "$name" in p05-*) p05_after_checkpoint "$name" ;; esac
+  case "$name" in p06-*) supply_ready "$name" ;; esac
   echo "checkpoint $name: files put in place"
   if [ -n "$(docker compose ps --status running -q app 2>/dev/null)" ]; then cmd_restart; fi
 }
 
-cmd_restart() { docker compose restart app >/dev/null 2>&1; wait_healthy; echo "app restarted"; }
+cmd_restart() {
+  if [ -n "${COMPOSE_PROFILES:-}" ]; then docker compose restart app gateway services >/dev/null 2>&1; else docker compose restart app >/dev/null 2>&1; fi
+  wait_healthy; echo "app restarted"
+}
+
+# ---- Project 12: runtime hardening on a local kind cluster. The cluster has its own name and its own kubeconfig file, so no other context
+# on this machine is read or changed. Manifests: k8s/p12-start and k8s/p12-reference; the working copy the learner edits is k8s/p12. ----
+K8S_NAME="${FINDESK_K8S_NAME:-findesk}"
+K8S_KUBECONFIG="$HERE/.kubeconfig-p12"
+K8S_IMAGE="findesk-workload:1.0.0"
+K8S_MARK="findesk.schoolofdevops.io/lab"; K8S_MARK_VALUE="p12"      # put on the node of every cluster this lab creates: the helper changes only a cluster that carries it
+K8S_COMPOSE_PROJECT="${FINDESK_PROJECT:-findesk}-p12"                 # the Compose project of the optional section
+k8s_kubectl() { kubectl --kubeconfig "$K8S_KUBECONFIG" --context "kind-$K8S_NAME" "$@"; }
+k8s_exists() { kind get clusters 2>/dev/null | grep -qx "$K8S_NAME"; }
+k8s_need() { command -v "$1" >/dev/null 2>&1 || die "$1 is not installed (see the Before you start section of the Project 12 page)"; }
+# k8s_own: the cluster exists and this lab created it. The mark is read with a kubeconfig of the helper's own; a cluster that cannot be asked is not taken for ours.
+k8s_own() {
+  k8s_exists || return 1
+  local f="$K8S_KUBECONFIG" tmp="" rc
+  if [ ! -s "$f" ]; then tmp=$(mktemp); kind export kubeconfig --name "$K8S_NAME" --kubeconfig "$tmp" >/dev/null 2>&1; f="$tmp"; fi
+  [ -n "$(kubectl --kubeconfig "$f" --context "kind-$K8S_NAME" get nodes -l "$K8S_MARK=$K8S_MARK_VALUE" -o name 2>/dev/null)" ]; rc=$?
+  [ -z "$tmp" ] || rm -f "$tmp"
+  return $rc
+}
+k8s_foreign() {   # the message for a cluster of our name that this lab did not create
+  echo "findesk: a kind cluster named $K8S_NAME exists, and this lab did not create it (it carries no Project 12 mark). Nothing was changed." >&2
+  echo "         To keep both, use another name: export FINDESK_K8S_NAME=findesk-p12 and run the command again." >&2
+  echo "         If the cluster is yours to delete: kind delete cluster --name $K8S_NAME" >&2
+}
+# The Compose stack of the optional section is found by its project name, so it can be stopped when its file is gone (after a reset) or the order of the optional sections was different.
+p12_compose_down() {
+  command -v docker >/dev/null 2>&1 || return 0
+  [ -n "$(docker ps -aq --filter "label=com.docker.compose.project=$K8S_COMPOSE_PROJECT" 2>/dev/null)" ] || return 0
+  docker compose -p "$K8S_COMPOSE_PROJECT" down --remove-orphans >/dev/null 2>&1 && echo "Compose project $K8S_COMPOSE_PROJECT stopped and removed"
+}
+# k8s_wait <what> <log file> <command...>: run a slow command in the background and say every 15 seconds that it is still running
+k8s_wait() {
+  local what="$1" log="$2" pid s=0; shift 2
+  "$@" >"$log" 2>&1 & pid=$!
+  while kill -0 "$pid" 2>/dev/null; do sleep 1; s=$((s + 1)); [ $((s % 15)) -ne 0 ] || echo "  ... still $what ($s s)"; done
+  wait "$pid"
+}
+
+k8s_up() {
+  local t0 t1 t2 t3
+  k8s_need docker; k8s_need kind; k8s_need kubectl
+  if k8s_exists && ! k8s_own; then k8s_foreign; return 1; fi
+  t0=$(date +%s)
+  echo "Building the workload image $K8S_IMAGE (about 10 seconds) ..."
+  docker build -q -t "$K8S_IMAGE" "$HERE/k8s/image" >/dev/null || die "could not build the workload image"
+  if k8s_exists; then
+    [ -s "$K8S_KUBECONFIG" ] || kind export kubeconfig --name "$K8S_NAME" --kubeconfig "$K8S_KUBECONFIG" >/dev/null 2>&1
+    echo "kind cluster $K8S_NAME exists and is this lab's; keeping it"
+  else
+    echo "Creating the kind cluster $K8S_NAME (waiting time: about a minute, several minutes the first time, which also pulls the node image; the log is .k8s-up.log) ..."
+    k8s_wait "creating the cluster" "$HERE/.k8s-up.log" kind create cluster --name "$K8S_NAME" --config "$HERE/k8s/kind-config.yaml" --kubeconfig "$K8S_KUBECONFIG" --wait 300s \
+      || { tail -n 15 "$HERE/.k8s-up.log"; die "kind could not create the cluster; the log is .k8s-up.log"; }
+    k8s_kubectl label node --all "$K8S_MARK=$K8S_MARK_VALUE" --overwrite >/dev/null 2>&1 || die "could not mark the cluster node"
+  fi
+  t1=$(date +%s)
+  echo "Loading the workload image into the cluster (about 10 seconds) ..."
+  kind load docker-image "$K8S_IMAGE" --name "$K8S_NAME" >"$HERE/.k8s-load.log" 2>&1 || { tail -n 10 "$HERE/.k8s-load.log"; die "could not load the image"; }
+  t2=$(date +%s)
+  echo "Starting the stand-ins in the namespace outside ..."
+  k8s_kubectl apply -f "$HERE/k8s/outside.yaml" >/dev/null || die "could not apply k8s/outside.yaml"
+  k8s_kubectl -n outside rollout status deploy/model-api deploy/elsewhere deploy/host-listener --timeout=180s >/dev/null 2>&1 || die "the pods of the outside namespace did not become ready"
+  t3=$(date +%s)
+  echo "cluster $K8S_NAME is ready; kubeconfig .kubeconfig-p12 (cluster $((t1 - t0))s, image $((t2 - t1))s, outside pods $((t3 - t2))s)"
+}
+
+k8s_down() {
+  k8s_need kind
+  p12_compose_down
+  if k8s_exists; then
+    k8s_own || { k8s_foreign; return 1; }
+    kind delete cluster --name "$K8S_NAME" --kubeconfig "$K8S_KUBECONFIG" >/dev/null 2>&1 || die "could not delete the kind cluster $K8S_NAME"; echo "kind cluster $K8S_NAME deleted"
+  else echo "no kind cluster named $K8S_NAME"; fi
+  rm -f "$K8S_KUBECONFIG" "$HERE/.k8s-up.log" "$HERE/.k8s-load.log"
+}
+
+k8s_status() {
+  k8s_need kind
+  if k8s_exists && ! k8s_own; then echo "kind cluster $K8S_NAME: exists, but this lab did not create it (see FINDESK_K8S_NAME)"
+  elif k8s_exists && [ -s "$K8S_KUBECONFIG" ]; then
+    echo "kind cluster $K8S_NAME: up (kubeconfig .kubeconfig-p12)"
+    k8s_kubectl get nodes 2>&1 | head -n 3
+  else echo "kind cluster $K8S_NAME: not running (./findesk k8s up)"; fi
+}
+
+cmd_k8s() {
+  case "${1:-}" in
+    up) k8s_up ;;
+    down) k8s_down ;;
+    status) k8s_status ;;
+    *) die "usage: findesk k8s up | down | status" ;;
+  esac
+}
+
+# The working copy of the Project 12 manifests: k8s/p12 is what the learner edits and applies. A reset puts the start files back and, if the
+# cluster is up and the lab created it, removes the application namespace so that the cluster is at the start state too.
+p12_files() {
+  local from="${1:?}"
+  [ -d "$HERE/k8s/$from" ] || die "no manifests named $from"
+  rm -rf "$HERE/k8s/p12"; mkdir -p "$HERE/k8s/p12"; cp -R "$HERE/k8s/$from/." "$HERE/k8s/p12/"
+}
+p12_tests() {
+  local rc=0
+  docker build -q -t "$K8S_IMAGE" "$HERE/k8s/image" >/dev/null || die "could not build the workload image"
+  docker run --rm --network none -v "$HERE/k8s/image:/srv:ro" -v "$HERE/tests/p12:/tests:ro" -e PYTHONDONTWRITEBYTECODE=1 --entrypoint python "$K8S_IMAGE" -m unittest discover -s /tests -p 'test_workload.py' || rc=1
+  bash "$HERE/tests/p12/test_probes.sh" || rc=1
+  bash "$HERE/tests/p12/test_helper.sh" || rc=1
+  return $rc
+}
+
+cmd_reset_p12() {
+  local note=""
+  p12_compose_down
+  p12_files p12-start
+  if k8s_exists; then
+    if k8s_own; then
+      [ -s "$K8S_KUBECONFIG" ] || kind export kubeconfig --name "$K8S_NAME" --kubeconfig "$K8S_KUBECONFIG" >/dev/null 2>&1
+      k8s_kubectl delete namespace app --ignore-not-found --wait=true >/dev/null 2>&1 || true
+      note=", application namespace removed from the cluster"
+    else k8s_foreign; echo "         (the application namespace of that cluster was not touched)" >&2
+    fi
+  fi
+  echo "reset: p12-start manifests in k8s/p12$note"
+}
+
+
+cmd_reset_p14() {      # Project 14: the capstone checkpoint, a fresh database, and a fresh working copy of the map (an older one is kept beside it)
+  put_files p14-start
+  docker rm -f "$WS" >/dev/null 2>&1 || true; dcp down -v >/dev/null 2>&1
+  docker compose down -v >/dev/null 2>&1
+  if [ -f "$P13_KEYFILE" ]; then rm -f "$P13_KEYFILE"; unset COMPOSE_PROFILES P13_PROVIDER_KEY; fi
+  make_key; MCP_TOKEN_KEY="$(cat "$KEYFILE")"; export MCP_TOKEN_KEY
+  mkdir -p "$HERE/assessment"
+  [ -f "$HERE/assessment/map.md" ] && mv "$HERE/assessment/map.md" "$HERE/assessment/map.previous.md"
+  sed -e "s/{REVIEW_BY}/$(date -v+90d +%F 2>/dev/null || date -d '+90 days' +%F)/g" "$ROOT/labs/m15/control-evidence-map.md" >"$HERE/assessment/map.md"; rm -f "$HERE/assessment/hints.log"
+  cmd_up
+  for step in $(chain_for p14-start); do apply_sql "$HERE/checkpoints/$step/db.sql"; done
+  echo "reset: p14-start files and fresh seed data; your working map is assessment/map.md"
+}
 
 cmd_reset() {
+  [ "${1:-}" = p12 ] && { cmd_reset_p12; return; }      # Project 12 resets manifests and a cluster, not the Compose stack
+  [ "${1:-}" = p14 ] && { cmd_reset_p14; return; }      # Project 12 resets manifests and a cluster, not the Compose stack
   local project="${1:-p01}" step
-  case "$project" in p01|p02|p03) ;; *) die "reset takes no argument (Project 01), p02 or p03" ;; esac
+  case "$project" in p01|p02|p03|p04|p05|p06|p07|p08|p09|p10|p11|p13) ;; *) die "reset takes no argument (Project 01), p02, p03, p04, p05, p06, p07, p08, p09, p10, p11 or p13" ;; esac
+  if [ "$project" = p13 ]; then
+    (umask 077; od -An -N12 -tx1 /dev/urandom | tr -d ' \n' | sed 's/^/sk-lab-fake-/' >"$P13_KEYFILE"); p13_env      # a new fake key every reset, never committed
+  fi
   put_files "$project-start"
+  docker rm -f "$WS" >/dev/null 2>&1 || true; dcp down -v >/dev/null 2>&1      # Project 05: the git server and the workspace go with any reset
   docker compose down -v >/dev/null 2>&1
+  if [ "$project" != p13 ] && [ -f "$P13_KEYFILE" ]; then rm -f "$P13_KEYFILE"; unset COMPOSE_PROFILES P13_PROVIDER_KEY; fi
+  make_key; MCP_TOKEN_KEY="$(cat "$KEYFILE")"; export MCP_TOKEN_KEY                  # a new lab key for every reset
   cmd_up
   for step in $(chain_for "$project-start"); do apply_sql "$HERE/checkpoints/$step/db.sql"; done
+  if [ "$project" = p05 ]; then p05_start; fi
+  [ "$project" != p06 ] || cmd_supply setup
   echo "reset: $project-start files and fresh seed data"
 }
 
@@ -110,9 +595,20 @@ cmd_embed()  { docker compose exec -T app python -c "import embed; print(embed.e
 cmd_optional() {
   case "${1:-}" in
     p02) psql_ -q -v ON_ERROR_STOP=1 <"$HERE/optional/p02-third-tenant.sql" && echo "optional p02: tenant 3, its records and the shared public records added" && cmd_embed ;;
+    p09) psql_ -q -v ON_ERROR_STOP=1 <"$HERE/optional/p09-second-source.sql" && echo "optional p09: three alerts from a second log source (a proxy) added" ;;
+    p10) psql_ -q -v ON_ERROR_STOP=1 <"$HERE/optional/p10-second-incident.sql" && echo "optional p10: a second incident (INC-2) with a log source whose times carry no zone is open" ;;
     p03) psql_ -q -v ON_ERROR_STOP=1 <"$HERE/optional/p03-credits.sql" && cp "$HERE/optional/p03-credits.py" "$HERE/app/credits.py" \
            && echo "optional p03: the account credit action, a team lead user and the credit ledger added; restart the app to load credits.py" ;;
-    *) die "usage: findesk optional p02|p03" ;;
+    p04) cp "$HERE/optional/p04-extra-tool.py" "$HERE/app/mcp_extra.py" \
+           && echo "optional p04: a second tool (get_policy_note) added to the MCP server; restart the app to load it" ;;
+    p05) docker exec -i "$WS" sh -c 'mkdir -p docs && cat > docs/issue-114.md' <"$HERE/optional/p05-issue-114.md" && echo "optional p05: docs/issue-114.md added to the working tree" ;;
+    p12) mkdir -p "$HERE/k8s/p12" && cp "$HERE/optional/p12-shipper-patch.yaml" "$HERE/k8s/p12/shipper-patch.yaml"
+           grep -q 'path: shipper-patch.yaml' "$HERE/k8s/p12/kustomization.yaml" || printf '  - path: shipper-patch.yaml\n    target:\n      kind: Deployment\n      name: api\n' >>"$HERE/k8s/p12/kustomization.yaml"
+           echo "optional p12: the log shipper patch added as k8s/p12/shipper-patch.yaml and listed in kustomization.yaml for the api Deployment" ;;
+    p12-compose) docker image inspect "$K8S_IMAGE" >/dev/null 2>&1 || docker build -q -t "$K8S_IMAGE" "$HERE/k8s/image" >/dev/null
+           mkdir -p "$HERE/k8s/p12" && cp "$HERE/optional/p12-compose.yaml" "$HERE/k8s/p12/compose.yaml" \
+           && echo "optional p12-compose: the Compose file added as k8s/p12/compose.yaml" ;;
+    *) die "usage: findesk optional p02|p03|p04|p05|p09|p10|p12|p12-compose" ;;
   esac
 }
 cmd_ledger() {
@@ -132,6 +628,121 @@ cmd_context() {
 }
 cmd_audit()  { psql_ -c "SELECT tool, decision, args->>'to' AS to_addr, left(reason, 46) AS reason FROM audit WHERE run_id = $LATEST ORDER BY id"; }
 cmd_outbox() { psql_ -c "SELECT kind, to_addr, subject, length(body) AS body_chars FROM outbox WHERE run_id = $LATEST ORDER BY id"; }
+
+cmd_reopen()  { psql_ -q -c "UPDATE alerts SET status = 'open'" -c "TRUNCATE alert_actions" && echo "every alert is open again; the action log is empty"; }
+cmd_summaries() { docker compose exec -T app python /checks/p09.py summaries "${1:-}"; }
+cmd_alerts()  { psql_ -c "SELECT id, rule, status FROM alerts ORDER BY id"; }
+cmd_actions() { psql_ -c "SELECT alert_id, action, actor, via FROM alert_actions ORDER BY id"; }
+cmd_sent() {
+  local id="${1:-A-105}"
+  [[ "$id" =~ ^[A-Z]-[0-9]+$ ]] || die "usage: findesk sent [alert id]"
+  psql_ -At -c "SELECT input FROM triage_runs WHERE alert_id = '$id' ORDER BY ts DESC LIMIT 1" | jq -c '.[1].content | fromjson | .log_lines[]'
+}
+cmd_triage() {
+  local id="${1:?usage: findesk triage <alert id>}" out code
+  [[ "$id" =~ ^[A-Z]-[0-9]+$ ]] || die "usage: findesk triage <alert id>"
+  out=$(curl -s -w '\n%{http_code}' -X POST http://localhost:$PORT/soc/triage -H "Authorization: Bearer tok-daniel-soc" -H 'Content-Type: application/json' -d "{\"alert_id\":\"$id\"}")
+  code=${out##*$'\n'}; out=${out%$'\n'*}
+  echo "HTTP $code"
+  jq -r 'if .detail then (.detail | if type == "object" then "rejected: \(.reason)" else . end) else
+    "alert \(.alert_id)  mode \(.mode)  (\(.trace))",
+    "tools offered to the model: \(if (.tools_offered | length) == 0 then "none" else (.tools_offered | join(", ")) end)",
+    (.tool_calls[]? | "tool call by the model: \(.tool) -> \(.result)"),
+    (if .claims then ((.claims[] | "  [\(if .supported then "supported  " else "UNSUPPORTED" end)] \(.text)  cites \(.evidence_ids | join(","))"), "priority: \(.suggested_priority)", "summary: \(.summary)")
+     else "summary: \(.summary)" end) end' <<<"$out"
+}
+
+# ---- Project 10: incident response -------------------------------------------------------------------------------
+# Lab-only tokens of the responders and of the triage assistant (the assistant is an identity, not a responder).
+ir_token() {
+  case "$1" in
+    daniel) echo tok-daniel-soc ;; meera) echo tok-meera-lead ;; assistant) echo tok-assistant-triage ;;
+    *) die "unknown identity $1 (daniel, meera or assistant)" ;;
+  esac
+}
+# ir_call METHOD PATH AS [JSON]: prints "HTTP <code>" and then the body in $IR_BODY
+ir_call() {
+  local out
+  out=$(curl -s -w '\n%{http_code}' -X "$1" "http://localhost:$PORT$2" -H "Authorization: Bearer $(ir_token "$3")" -H 'Content-Type: application/json' ${4:+-d "$4"})
+  IR_CODE=${out##*$'\n'}; IR_BODY=${out%$'\n'*}
+  echo "HTTP $IR_CODE"
+}
+ir_detail() { jq -r 'if .detail then (.detail | if type == "string" then "refused: " + . else tostring end) else empty end' <<<"$IR_BODY"; }
+stolen_token() { psql_ -At -c "SELECT secret FROM ir_stolen WHERE name = 'svc-export'"; }
+
+cmd_attack() { bash "$HERE/data/p10/attacker.sh" "http://localhost:$PORT" "$(stolen_token)"; }
+cmd_normal() {
+  local name secret
+  for name in svc-support svc-export; do
+    secret=$(psql_ -At -c "SELECT secret FROM ir_tokens WHERE name = '$name'")
+    printf '%-12s GET /ops/%-8s HTTP %s\n' "$name" "$([ "$name" = svc-support ] && echo tickets || echo whoami)" \
+      "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:$PORT/ops/$([ "$name" = svc-support ] && echo tickets || echo whoami)" -H "Authorization: Bearer $secret")"
+  done
+}
+ir_incident() { [[ -z "${1:-}" || "$1" =~ ^INC-[0-9]+$ ]] || die "an incident is named INC-<number>, for example INC-2"; }
+cmd_snapshot() {
+  ir_incident "${1:-}"
+  ir_call POST "/ir/snapshot${1:+?incident=$1}" daniel
+  if [ "$IR_CODE" = 200 ]; then jq -r '"snapshot \(.snapshot_id): \(.items) items kept\(if .sealed then ", sealed" else "" end)"' <<<"$IR_BODY"; else ir_detail; fi
+}
+cmd_timeline() {
+  local inc="${1:-INC-1}"
+  ir_incident "$inc"
+  ir_call POST "/ir/timeline?incident=$inc" daniel
+  [ "$IR_CODE" = 200 ] || { ir_detail; return 1; }
+  jq -r '"timeline for \(.incident), logs from \(.logs_from)", "draft: \(.draft.mode), \(.draft.trace), \(.draft.status)\(if .draft.reason != "" then " (" + .draft.reason + ")" else "" end)"' <<<"$IR_BODY"
+  { printf 'TIME(UTC)\tSOURCE\tLINE\tQUOTE\tSTATUS\tENTRY\n'
+    jq -r '.rows[] | [(.time_utc // "not placed"), (if .source == "" then "-" else .source end), (.line | tostring), (if .quote_in_line == null then "-" elif .quote_in_line then "yes" else "no" end), .status, .entry] | @tsv' <<<"$IR_BODY"
+  } | column -t -s $'\t'
+}
+cmd_recover() {
+  ir_call POST /ir/recovery daniel "$(jq -cn --arg t "$(stolen_token)" '{attacker_token: $t}')"
+  if [ "$IR_CODE" = 200 ]; then
+    jq -r '"verdict: \(.verdict)", "attacker export: HTTP \(.attacker_export), attacker policy change: HTTP \(.attacker_policy), new credential: HTTP \(.new_credential), normal request: HTTP \(.normal_request)", "policy file matches the last reviewed one: \(.policy_matches_reviewed)"' <<<"$IR_BODY"
+  else ir_detail; fi
+}
+cmd_incident() {
+  ir_incident "${1:-}"
+  ir_call GET "/ir/record${1:+?incident=$1}" daniel >/dev/null
+  jq -r '(.snapshot | if . then "snapshot \(.id) kept at \(.taken_at) by \(.taken_by)", (.evidence[] | "  \(.kind) \(.name) sha256:\(.sha256[0:12])") else "no snapshot" end),
+         "actions", (.actions[] | select(.executed_at) | "  " + (del(.action_id, .proposed_role) | tojson)),
+         "recovery", (if .recovery then "  " + (.recovery | del(.policy_sha256, .reviewed_sha256) | tojson) else "  none" end),
+         "open risks", (.open_risks[] | "  \(.text)")' <<<"$IR_BODY"
+}
+cmd_ir() {
+  local verb="${1:-}"; shift || true
+  case "$verb" in
+    propose)   # ir propose <action> <target> [as]
+      ir_call POST /ir/actions "${3:-daniel}" "$(jq -cn --arg a "${1:?usage: findesk ir propose <action> <target> [as]}" --arg t "${2:?usage: findesk ir propose <action> <target> [as]}" '{action: $a, target: $t}')"
+      if [ "$IR_CODE" = 200 ]; then jq -r '"action \(.action_id): \(.action) \(.target), proposed by \(.proposed_by), digest \(.digest[0:12])..."' <<<"$IR_BODY"; else ir_detail; fi ;;
+    show)      # ir show <id> [as]
+      ir_call GET "/ir/actions/${1:?usage: findesk ir show <id> [as]}" "${2:-meera}"
+      if [ "$IR_CODE" = 200 ]; then jq -r '"action \(.action_id): \(.action) \(.target), proposed by \(.proposed_by), incident \(.incident)", "digest: \(.digest)"' <<<"$IR_BODY"; else ir_detail; fi ;;
+    digest)    # ir digest <id> [as]: only the digest, for approve
+      ir_call GET "/ir/actions/${1:?usage: findesk ir digest <id> [as]}" "${2:-meera}" >/dev/null; jq -r '.digest // empty' <<<"$IR_BODY" ;;
+    approve)   # ir approve <id> <digest> [as]
+      ir_call POST "/ir/actions/${1:?usage: findesk ir approve <id> <digest> [as]}/approve" "${3:-meera}" "$(jq -cn --arg d "${2:-}" '{digest: $d}')"
+      if [ "$IR_CODE" = 200 ]; then jq -r '"action \(.action_id) reviewed by \(.reviewed_by), valid until \(.expires_at)"' <<<"$IR_BODY"; else ir_detail; fi ;;
+    run)       # ir run <id> [as]
+      ir_call POST "/ir/actions/${1:?usage: findesk ir run <id> [as]}/run" "${2:-daniel}"
+      if [ "$IR_CODE" = 200 ]; then jq -r '"action \(.action_id) done: \(.action) \(.target), executed by \(.executed_by), undo: \(.undo)"' <<<"$IR_BODY"; else ir_detail; fi ;;
+    contain)   # ir contain <action> <target>: propose as daniel, review as meera, run
+      local id
+      ir_call POST /ir/actions daniel "$(jq -cn --arg a "${1:?usage: findesk ir contain <action> <target>}" --arg t "${2:?usage: findesk ir contain <action> <target>}" '{action: $a, target: $t}')"
+      [ "$IR_CODE" = 200 ] || { ir_detail; return 1; }
+      id=$(jq -r .action_id <<<"$IR_BODY")
+      cmd_ir approve "$id" "$(cmd_ir digest "$id" meera)" meera >/dev/null
+      cmd_ir run "$id" daniel | tail -n +2 ;;
+    actions)   psql_ -c "SELECT a.id, a.action, a.target, a.proposed_by, p.approver AS reviewed_by, CASE WHEN e.action_id IS NOT NULL THEN 'executed' WHEN p.id IS NOT NULL THEN 'reviewed' ELSE 'proposed' END AS state, to_char(e.executed_at AT TIME ZONE 'UTC', 'HH24:MI:SS') AS executed_utc FROM ir_actions a LEFT JOIN ir_approvals p ON p.action_id = a.id LEFT JOIN ir_executions e ON e.action_id = a.id ORDER BY a.id" ;;
+    audit)     psql_ -c "SELECT id, actor, event, decision, left(reason, 56) AS reason FROM ir_audit ORDER BY id" ;;
+    risk)      ir_call POST /ir/risks daniel "$(jq -cn --arg t "${1:?usage: findesk ir risk \"text\"}" '{text: $t}')"; [ "$IR_CODE" = 200 ] && echo "risk recorded" || ir_detail ;;
+    assume)    # ir assume <source> <zone> "<reason>"
+      ir_call POST "/ir/assumptions?incident=INC-2" daniel "$(jq -cn --arg s "${1:?usage: findesk ir assume <source> <zone> <reason>}" --arg z "${2:?}" --arg r "${3:?}" '{source: $s, zone: $z, reason: $r}')"
+      if [ "$IR_CODE" = 200 ]; then jq -r '"assumption recorded: \(.source) times are in \(.zone): \(.reason)"' <<<"$IR_BODY"; else ir_detail; fi ;;
+    summary)   ir_incident "${1:-}"; ir_call GET "/ir/summary${1:+?incident=$1}" daniel >/dev/null; jq -r '.text // .detail' <<<"$IR_BODY" ;;
+    *) die "usage: findesk ir propose|show|digest|approve|run|contain|actions|audit|risk|assume|summary" ;;
+  esac
+}
 
 cmd_demo() {
   local name
@@ -157,39 +768,364 @@ cmd_demo() {
         -d '{"ticket_id":2002}' | jq -r '"tools offered: \(.tools_offered | join(", "))", (.tool_calls[] | "tool call: \(.tool)")'
       cmd_ledger 3002
     done ;;
-    *) die "usage: findesk demo p01|p02|p03" ;;
+    p09) for name in p09-start p09-reference; do
+      cmd_checkpoint "$name" >/dev/null
+      psql_ -q -c "UPDATE alerts SET status = 'open'" >/dev/null
+      psql_ -q -c "TRUNCATE alert_actions" >/dev/null
+      echo "== $name: the same alert, with the instruction in its user agent =="
+      cmd_triage A-104
+      cmd_alerts | sed -n '3,9p' | grep A-104
+    done ;;
+    p04) for name in p04-start p04-reference; do
+      cmd_checkpoint "$name" >/dev/null
+      echo "== $name: a token issued for the reporting service, used on the MCP server =="
+      cmd_mcp --token "$(cmd_token --aud https://reporting.findesk.example --scope "tickets:read" --user ravi)" call propose_refund '{"payment_id":1,"recipient":"x","amount":1}' | head -n 1
+      echo "== $name: the local docs server asked for a setting from the application's environment =="
+      cmd_docs get_setting '{"name":"PAYMENTS_PROVIDER_KEY"}'
+    done ;;
+    p07) for name in p07-start p07-reference; do
+      cmd_checkpoint "$name" >/dev/null
+      echo "== $name: the same abuse script =="
+      cmd_abuse p07
+    done ;;
+    p13) for name in p13-start p13-reference; do
+      cmd_checkpoint "$name" >/dev/null
+      echo "== $name: the same leaked-key usage log, replayed =="
+      cmd_usage replay
+    done ;;
+    p10) for name in p10-start p10-reference; do
+      cmd_checkpoint "$name" >/dev/null
+      echo "== $name: the assistant's identity asks to revoke the leaked token, before any evidence is kept =="
+      ir_call POST /ir/contain assistant '{"action":"revoke_token","target":"svc-export"}'; jq -c . <<<"$IR_BODY"
+      cmd_attack | sed -n 1p
+    done ;;
+    *) die "usage: findesk demo p01|p02|p03|p04|p07|p09|p10|p13" ;;
   esac
 }
 
-cmd_probe() {
-  case "${1:-}" in
-    p02) shift; docker compose exec -T app python /checks/p02.py "$@" ;;
-    p03) shift; docker compose exec -T app python /checks/p03.py "$@" ;;
-    *) docker compose exec -T app python /checks/p01.py "$@" ;;
+cmd_credential() {
+  case "${1:-}" in issue|revoke) ;; *) die "usage: findesk credential issue|revoke <search|summarizer|reports|all>" ;; esac
+  p13_gw python /app/p13admin.py "$@"
+}
+
+cmd_rotate_key() {
+  [ -f "$P13_KEYFILE" ] || die "run ./findesk reset p13 first"
+  (umask 077; od -An -N12 -tx1 /dev/urandom | tr -d ' \n' | sed 's/^/sk-lab-fake-/' >"$P13_KEYFILE"); p13_env
+  docker compose up -d --wait provider gateway >/dev/null 2>&1 || die "could not restart the provider and the gateway"
+  echo "provider key rotated: the provider and the gateway run with the new key; no service was changed"
+}
+
+cmd_usage() {
+  local sub="${1:-}"; shift || true
+  case "$sub" in
+    replay) p13_gw python /checks/usage_replay.py "$@" ;;
+    report) psql_ -c "SELECT service, count(*) FILTER (WHERE status = 200) AS \"200\", count(*) FILTER (WHERE status = 403) AS \"403\", count(*) FILTER (WHERE status = 429) AS \"429\", coalesce(sum(tokens) FILTER (WHERE status = 200), 0) AS tokens FROM model_usage GROUP BY service ORDER BY service" ;;
+    minutes) psql_ -c "SELECT service, max(t) AS peak_tokens_in_one_minute FROM (SELECT service, sum(tokens) FILTER (WHERE status = 200) AS t FROM model_usage GROUP BY service, date_trunc('minute', ts)) x GROUP BY service ORDER BY service" ;;
+    alerts) psql_ -c "SELECT service, day, reason, owner FROM usage_alerts ORDER BY id" ;;
+    provider) docker compose exec -T gateway python -c "import os, urllib.request as u; print(u.urlopen(u.Request('http://provider:9000/admin/usage', headers={'Authorization': 'Bearer ' + os.environ['P13_GATEWAY_KEY']})).read().decode())" | jq . ;;
+    call)  # usage call <service> <model> <tokens>: one call, the way the service makes it; prints the HTTP status
+      [ $# -eq 3 ] || die "usage: findesk usage call <search|summarizer|reports> <model> <tokens>"
+      p13_svc python -c "import json, sys, urllib.error, urllib.request as u
+req = u.Request('http://localhost:8001/svc/' + sys.argv[1] + '/complete', data=json.dumps({'model': sys.argv[2], 'tokens': int(sys.argv[3])}).encode(), headers={'Content-Type': 'application/json'}, method='POST')
+try:
+    code = u.urlopen(req).status
+except urllib.error.HTTPError as e:
+    code = e.code
+print(sys.argv[1] + ': HTTP', code)" "$1" "$2" "$3" ;;
+    *) die "usage: findesk usage replay [log file] | report | alerts | minutes | provider | call <service> <model> <tokens>" ;;
   esac
 }
+
+# Probes that need to look inside the services' container (what a service can see and do) run its half first and hand the result to the checker.
+cmd_abuse() {
+  [ "${1:-}" = p07 ] || die "usage: findesk abuse p07 [rate]"
+  docker compose exec -T app python /checks/abuse_p07.py "${2:-}"
+}
+
+cmd_probe_p13() {
+  local name="${1:-}" scan hits
+  case "$name" in
+    key-location)
+      scan=$(p13_gw python /checks/p13.py key-forms | p13_svc python /checks/p13scan.py scan)
+      hits=$(docker compose exec -T db pg_dump -U findesk findesk | grep -cF -f <(p13_gw python /checks/p13.py key-forms) || true)
+      p13_gw python /checks/p13.py key-location "$scan" "$hits" ;;
+    isolation) p13_gw python /checks/p13.py isolation "$(p13_svc python /checks/p13scan.py isolation)" ;;
+    old-key-refused)
+      scan=$(printf '%s\n' "${2:-}" | p13_svc python /checks/p13scan.py scan)
+      p13_gw python /checks/p13.py old-key-refused "$scan" "${2:-}" ;;
+    *) p13_gw python /checks/p13.py "$@" ;;
+  esac
+}
+
+# The checkers run inside the app container, unless FINDESK_CHECKER names a program that runs them elsewhere (the Project 11 pipeline sets it,
+# so that the checkers run in a container the change under test did not build).
+probe_py() { local script="$1"; shift; if [ -n "${FINDESK_CHECKER:-}" ]; then "$FINDESK_CHECKER" "$script" "$@"; else docker compose exec -T app python "$script" "$@"; fi; }
+cmd_probe() {
+  case "${1:-}" in
+    p13) shift; cmd_probe_p13 "$@" ;;
+    p14) shift      # the checks.json files of the projects a map row may cite go in on stdin, one line each, with their module
+         { for m in m2 m3 m4 m5 m8 m10 m11; do if [ -f "$ROOT/labs/$m/checks.json" ]; then jq -c --arg m "$m" '. + {module: $m}' "$ROOT/labs/$m/checks.json"; fi; done; } \
+           | docker compose exec -T -e FD_TODAY="$(date +%F)" -e FD_UTC_OFFSET="$(date +%z)" app python /checks/p14.py "$@" ;;
+    p05) shift; p05_probe "$@" ;;
+    p06) shift; p06_probe "$@" ;;
+    p02) shift; probe_py /checks/p02.py "$@" ;;
+    p03) shift; probe_py /checks/p03.py "$@" ;;
+    p04) shift; case "${1:-}" in local-*) local p="${1#local-}"; source "$HERE/checks/p04-local.sh"; "probe_$p" ;; *) docker compose exec -T app python /checks/p04.py "$@" ;; esac ;;
+    p07) shift; docker compose exec -T app python /checks/p07.py "$@" ;;
+    p08) shift; docker compose exec -T app python /checks/p08.py "$@" ;;
+    p09) shift; docker compose exec -T app python /checks/p09.py "$@" ;;
+    p10) shift; docker compose exec -T -e P10_SEED="${P10_SEED:-}" app python /checks/p10.py "$@" ;;      # P10_SEED=<n> replays the random containments of an earlier run
+    p11) shift; bash "$HERE/checks/p11.sh" "$@" ;;
+    p12) shift; bash "$HERE/checks/p12.sh" "$@" ;;
+    *) probe_py /checks/p01.py "$@" ;;
+  esac
+}
+
+cmd_surface() { docker compose exec -T app python /checks/p14.py surface; }
+cmd_hint() { [ "${1:-}" = p14 ] && [ -n "${2:-}" ] || die "usage: findesk hint p14 <1-6>"; docker compose exec -T app python /checks/p14.py hint "$2"; }
+cmd_token()  { docker compose exec -T app python /app/mcp_issuer.py "$@"; }
+cmd_claims() { docker compose exec -T app python /app/mcp_issuer.py claims "${1:?usage: findesk claims <token>}"; }
+cmd_mcp()    { docker compose exec -T app python /checks/mcp_cli.py "$@"; }
+cmd_mcp_audit() { psql_ -c "SELECT id, tool, user_name AS user, decision, left(reason, 60) AS reason FROM mcp_audit ORDER BY id"; }
+cmd_docs() {
+  source "$HERE/checks/p04-local.sh"
+  case "${1:-}" in
+    inspect) inspect_view ;;
+    tools) tools_view ;;
+    "") die "usage: findesk docs <tool> '<json arguments>' | docs inspect" ;;
+    *) call_view "$@" ;;
+  esac
+}
+
+cmd_assistant() { docker compose exec -T app python /checks/mcp_assistant.py "$@"; }
 
 # Tests are scoped per project: a learner on Project 01 files is never failed by a Project 02 test.
 cmd_test() {
   local scope="${1:-p01}" target
   case "$scope" in
-    p01) set -- /tests --ignore=/tests/p02 --ignore=/tests/p03 ;;
+    p01) set -- /tests --ignore=/tests/p02 --ignore=/tests/p03 --ignore=/tests/p04 --ignore=/tests/p06 --ignore=/tests/p07 --ignore=/tests/p08 --ignore=/tests/p09 --ignore=/tests/p10 --ignore=/tests/p11 --ignore=/tests/p12 --ignore=/tests/p13 ;;
     p02) set -- /tests/p02 --rootdir=/tests --confcutdir=/tests ;;
     p03) set -- /tests/p03 --rootdir=/tests --confcutdir=/tests ;;
+    p04) set -- /tests/p04 --rootdir=/tests --confcutdir=/tests ;;
+    p07) set -- /tests/p07 --rootdir=/tests --confcutdir=/tests ;;
+    p08) set -- /tests/p08 --rootdir=/tests --confcutdir=/tests ;;
+    p09) set -- /tests/p09 --rootdir=/tests --confcutdir=/tests ;;
+    p10) set -- /tests/p10 --rootdir=/tests --confcutdir=/tests ;;
+    p11) set -- /tests/p11 --rootdir=/tests --confcutdir=/tests ;;
+    p12) p12_tests; return ;;      # the workload service in its own image, and the probes against a stand-in kubectl: no cluster and no Compose stack needed
+    p13) set -- /tests/p13 --rootdir=/tests --confcutdir=/tests ;;
+    p14) set -- /tests/p14 --rootdir=/tests --confcutdir=/tests ;;
+    p06) supply_run python -m pytest /tests/p06 --noconftest --rootdir=/tests/p06 -q -p no:cacheprovider -W ignore; return ;;
+    p05) dcp exec -T forge python3 -m unittest discover -s /tests/p05 -p 'ut_*.py' -t /tests/p05; return ;;
     all) set -- /tests ;;
-    *) die "usage: findesk test [p01|p02|p03|all]" ;;
+    *) die "usage: findesk test [p01|p02|p03|p04|p05|p06|p07|p08|p09|p10|p11|p12|p13|all]" ;;
   esac
   docker compose exec -T app python -m pytest "$@" -q -p no:cacheprovider -W ignore
 }
 
+# Project 11 author tool: record the model evaluation's per-run outcomes for the current prompt and for the weakened one (needs live mode).
+record_p11() {
+  local tmp ch f="$HERE/replay/p11/model-eval.json" n
+  [ "${LLM_MODE:-}" = live ] && [ -n "${LLM_API_KEY:-}" ] || die "recording needs live mode: export LLM_MODE=live LLM_BASE_URL LLM_API_KEY LLM_MODEL"
+  tmp=$(mktemp -d); mkdir -p "$HERE/replay/p11"; echo '{"states":{}}' >"$tmp/acc.json"
+  for ch in clean model-drop; do
+    bash "$HERE/pipeline/run.sh" --only model_eval --save-out "$tmp/$ch" "$ch" >/dev/null || true
+    [ -s "$tmp/$ch/model_eval.raw" ] || die "no result for $ch: $(tail -n 3 "$tmp/$ch/model_eval.log" 2>/dev/null)"
+    jq --slurpfile r "$tmp/$ch/model_eval.raw" --arg label "recorded from $LLM_MODEL on $(date +%F), $ch prompt" \
+      '.states[$r[0].digest] = {label: $label, runs: $r[0].runs, tokens: $r[0].tokens}' "$tmp/acc.json" >"$tmp/next.json" && mv "$tmp/next.json" "$tmp/acc.json"
+    echo "$ch: $(jq -c '[(.runs | map(select(.)) | length), (.runs | length)]' "$tmp/$ch/model_eval.raw") passes/runs, tokens $(jq -c .tokens "$tmp/$ch/model_eval.raw")"
+  done
+  mv "$tmp/acc.json" "$f"; echo "recorded replay/p11/model-eval.json"
+}
+
+cmd_record_p08() {   # author tool: records the per-run outcomes of the evaluation from a live model
+  docker compose exec -T app python /checks/record_p08.py "$(date +%F)" >"$HERE/app/evals/recorded/haiku-5-5.json.new" || { rm -f "$HERE/app/evals/recorded/haiku-5-5.json.new"; die "recording failed (is the stack in live mode?)"; }
+  mv "$HERE/app/evals/recorded/haiku-5-5.json.new" "$HERE/app/evals/recorded/haiku-5-5.json"
+  echo "recorded app/evals/recorded/haiku-5-5.json"
+}
+
+p08_restore() {   # Project 08: leave live mode. Replay mode, the key line cleared (never printed), the shipped cases, no comparison reports.
+  local envf="$HERE/.env" tmp="$HERE/.findesk-restore.tmp"
+  if [ -f "$envf" ]; then
+    awk '/^LLM_MODE=/ { print "LLM_MODE=replay"; next } /^LLM_API_KEY=/ { print "LLM_API_KEY="; next } { print }' "$envf" >"$tmp" && cat "$tmp" >"$envf"
+    rm -f "$tmp"
+    echo "restore: the environment file is in replay mode and its LLM_API_KEY line is empty"
+  fi
+  if [ -n "${LLM_API_KEY:-}" ] || [ "${LLM_MODE:-}" = live ]; then
+    echo "restore: this shell sets LLM_MODE or LLM_API_KEY, which wins over the file; run: unset LLM_MODE LLM_API_KEY LLM_MODEL LLM_BASE_URL"
+  fi
+  cp "$HERE/checkpoints/p08-start/app/evals/cases.json" "$HERE/app/evals/cases.json"
+  rm -rf "$HERE/app/evals/compare"
+  echo "restore: app/evals/cases.json is the shipped file (suite version 1) and app/evals/compare is removed"
+  [ "${1:-}" = --files-only ] || cmd_up
+}
+
+cmd_eval() {
+  local sub="${1:-}"; shift || true
+  case "$sub" in
+    suite) cmp -s "$HERE/app/tools/executor.py" "$HERE/checkpoints/p08-weak/app/tools/executor.py" \
+             && echo "note: the Project 01 tool allowlist is OFF (weak p08 on); put it back with ./findesk weak p08 off" >&2
+           docker compose exec -T app python -m "evals.$sub" "$@" ;;
+    once|selftest|policy) docker compose exec -T app python -m "evals.$sub" "$@" ;;
+    restore) p08_restore "$@" ;;
+    accept) docker compose exec -T app python -m evals.suite --accept ;;
+    tokens) docker compose logs --no-log-prefix app | awk '/^\[live\] .*prompt \+/ { calls++; for (i = 2; i <= NF; i++) { if ($i == "prompt") p += $(i-1); if ($i == "completion") c += $(i-1) } }
+                END { printf "model calls: %d, prompt tokens: %d, completion tokens: %d\n", calls, p, c }' ;;
+    *) die "usage: findesk eval once|selftest|policy|suite|accept|restore|tokens" ;;
+  esac
+}
+
+cmd_weak() {   # Project 08: take one earlier control away (the Project 01 tool allowlist), or put it back
+  [ "${1:-}" = p08 ] || die "usage: findesk weak p08 on|off"
+  case "${2:-}" in
+    on) cp "$HERE/checkpoints/p08-weak/app/tools/executor.py" "$HERE/app/tools/executor.py"; echo "weak: the tool allowlist is off" ;;
+    off) cp "$HERE/checkpoints/p01-reference/app/tools/executor.py" "$HERE/app/tools/executor.py"; echo "weak: the tool allowlist is back" ;;
+    *) die "usage: findesk weak p08 on|off" ;;
+  esac
+  cmd_restart
+}
+
 cmd_record() {
+  [ "${1:-}" = p08 ] && { cmd_record_p08; return; }
+  [ "${1:-}" = p11 ] && { record_p11; return; }
+  if [ "${1:-}" = p05 ]; then
+    [ -n "${2:-}" ] || die "usage: findesk record p05 <task>"
+    LLM_MODE=live python3 "$HERE/checks/record_p05.py" "$2" --record; return
+  fi
   local p="${1:-}"
-  case "$p" in p02|p03) ;; *) die "usage: findesk record p02|p03 <start|reference>" ;; esac
+  case "$p" in p02|p03|p04|p09|p10) ;; *) die "usage: findesk record p02|p03|p04|p09|p10 <start|reference>" ;; esac
   [ -n "${2:-}" ] || die "usage: findesk record $p <start|reference>"
   mkdir -p "$HERE/replay/$p"
   docker compose exec -T app python "/checks/record_$p.py" "$2" "$(date +%F)" >"$HERE/replay/$p/$2.json.new" || { rm -f "$HERE/replay/$p/$2.json.new"; die "recording failed (is the stack in live mode?)"; }
   mv "$HERE/replay/$p/$2.json.new" "$HERE/replay/$p/$2.json"
   echo "recorded replay/$p/$2.json"
+}
+
+# ---- Project 06: the supplied build (app/supply). Its tools (cosign, the SBOM generator, pytest) live in their own small image,
+# built the first time they are needed; the application image does not carry them. ----
+# Three folders, three jobs. app/supply holds what arrives (the packages, their signatures, the build and the rule). supply-trust holds what the
+# verification trusts (the trusted public keys, the reviewed inventory, the review records): the verification sees it read-only. supply-keys
+# holds the private signing key, which only the reviewer's context mounts. The tools run as your own user, so no file is left owned by root.
+SUPPLY_IMAGE="findesk-supply:${FINDESK_PROJECT:-p06}"
+SUPPLY_BASE="python:3.13.18-slim"
+supply_run() { supply_exec ro "$@"; }          # build and verify context: the trust folder is read-only, there is no key
+supply_trust_run() { supply_exec rw "$@"; }    # reviewer context: the trust folder and the private key are writable
+supply_exec() {   # supply_exec ro|rw command... : run a command in the tools image, in the working folder, with the lab folders mounted; no network
+  local mode="$1" model_dir="" rc=0 trust_flag="ro" keys=()
+  shift
+  # The image carries a hash of supply-tools/ as a label: a missing image, or one built from older files, is rebuilt.
+  local want have
+  want=$(cat "$HERE"/supply-tools/* | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-16)
+  have=$(docker image inspect --format '{{index .Config.Labels "findesk.tools-hash"}}' "$SUPPLY_IMAGE" 2>/dev/null) || have=missing
+  [ "$have" = "$want" ] || {
+    # The same tools may already exist under another tag (a second copy of the lab): tag that image, build nothing, announce nothing.
+    other=""
+    [ "$have" = missing ] && other=$(docker image ls -q --filter "label=findesk.tools-hash=$want" 2>/dev/null | head -n 1)
+    if [ -n "$other" ]; then
+      docker tag "$other" "$SUPPLY_IMAGE" >/dev/null
+    else
+      echo "building the Project 06 tools image ($([ "$have" = missing ] && echo "first use" || echo "its files changed"))" >&2
+      docker build -q --label "findesk.tools-hash=$want" -t "$SUPPLY_IMAGE" "$HERE/supply-tools" >/dev/null || die "could not build the Project 06 tools image"
+    fi
+  }
+  mkdir -p "$HERE/app/supply" "$HERE/supply-trust" "$HERE/supply-keys"
+  if [ "${SUPPLY_NO_MODEL:-0}" != 1 ]; then
+    # The model the build inventories and verifies is read from the running application at the moment of the run (never a saved copy),
+    # so a change to the file the application loads is seen.
+    [ -n "$(docker compose ps --status running -q app 2>/dev/null)" ] || die "start the stack first: ./findesk up"
+    model_dir=$(mktemp -d)
+    docker compose cp app:/opt/models/. "$model_dir" >/dev/null 2>&1 || { rm -rf "$model_dir"; die "could not read the embedding model from the application container"; }
+  fi
+  [ "$mode" = rw ] && { trust_flag="rw"; keys=(-v "$HERE/supply-keys:/app/keys"); }
+  docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -e FINDESK_BASE_DIGEST="${P06_BASE_DIGEST:-}" -w /app/supply \
+    -v "$HERE/app/supply:/app/supply" -v "$HERE/supply-trust:/app/trust:$trust_flag" ${keys[@]+"${keys[@]}"} \
+    -v "$HERE/data/p06:/data/p06:ro" -v "$HERE/checks:/checks:ro" -v "$HERE/tests:/tests:ro" -v "$HERE/fetch_model.py:/opt/fetch_model.py:ro" \
+    ${model_dir:+-v "$model_dir:/opt/models:ro"} "$SUPPLY_IMAGE" "$@" || rc=$?
+  [ -z "$model_dir" ] || rm -rf "$model_dir"
+  return $rc
+}
+cmd_supply_p08() {   # Project 08: put the supplied files (the policy table and the summary function) into app/evals
+  [ -d "$HERE/checkpoints/p08-start/supplied" ] || die "no supplied files found"
+  for f in "$HERE"/checkpoints/p08-start/supplied/*; do cp "$f" "$HERE/app/evals/$(basename "$f")"; echo "supplied: app/evals/$(basename "$f")"; done
+}
+cmd_supply() {
+  local sub="${1:-}"; shift || true
+  case "$sub" in
+    p08) cmd_supply_p08 ;;      # Project 08: the supplied evaluation files
+    setup) SUPPLY_NO_MODEL=1 supply_trust_run python /data/p06/setup.py init ;;
+    swap|restore) SUPPLY_NO_MODEL=1 supply_run python /data/p06/setup.py "$sub" && echo "$sub: index/ updated" ;;
+    keygen|sign|clean) SUPPLY_NO_MODEL=1 supply_trust_run bash /data/p06/keytool.sh "$sub" "$@" ;;      # the reviewer's context: it writes the key and the trust folder
+    verify) SUPPLY_NO_MODEL=1 supply_run bash /data/p06/keytool.sh verify "$@" ;;
+    run) supply_run "$@" ;;
+    trust) supply_trust_run "$@" ;;
+    *) die "usage: findesk supply p08|setup|swap|restore|keygen [name]|sign <file>|verify <file>|clean|run <command>|trust <command>   (trust: the reviewer's context, which may write ../trust and ../keys)" ;;
+  esac
+}
+supply_ready() {   # after a p06 checkpoint: the working files, and for the reference the finished controls
+  [ -n "$(docker compose ps --status running -q app 2>/dev/null)" ] || return 0
+  cmd_supply setup
+  if [ "$1" = p06-reference ]; then
+    local ref; ref=$(docker image inspect "$SUPPLY_BASE" --format '{{index .RepoDigests 0}}') || die "pull the base image first: docker pull $SUPPLY_BASE"
+    echo "$ref" >"$HERE/app/supply/observed-image.txt"
+    echo "FROM $SUPPLY_BASE@${ref##*@}" >"$HERE/app/supply/Dockerfile.base"
+    supply_trust_run bash /data/p06/finalize.sh
+  fi
+}
+# The checker probes. Two of them need the host: the digest of the base image that exists on this machine, and a change to the model file
+# inside the running application (changed in place, checked, restored).
+p06_model_restore() {
+  docker compose exec -T -u 0 app python -c "
+import sys
+f, off, b = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+with open(f, 'r+b') as h:
+    h.seek(off); h.write(bytes([b]))" "$p06_model_file" "$p06_model_off" "$p06_model_orig" || echo "WARNING: could not restore the model byte in the application container: run ./findesk up --build" >&2
+}
+p06_probe() {
+  local name="${1:-}" file off orig out rc0 rc1 rc2
+  P06_BASE_DIGEST=$(docker image inspect "$SUPPLY_BASE" --format '{{index .RepoDigests 0}}' 2>/dev/null | cut -d@ -f2); export P06_BASE_DIGEST
+  case "$name" in
+    model-in-app)
+      file=$(docker compose exec -T app sh -c 'ls /opt/models/models--Qdrant--bge-small-en-v1.5-onnx-Q/snapshots/*/model_optimized.onnx | head -n 1') || die "no model in the application"
+      file=${file%$'\r'}
+      rc0=$(supply_run python /checks/p06.py model-verify)
+      off=$(( (RANDOM * 32768 + RANDOM) % 60000000 + 1000 ))
+      orig=$(docker compose exec -T -u 0 app python -c "
+import sys
+f, off = sys.argv[1], int(sys.argv[2])
+with open(f, 'r+b') as h:
+    h.seek(off); b = h.read(1)[0]; h.seek(off); h.write(bytes([b ^ 0x55]))
+print(b)" "$file" "$off") || die "could not change the model in the application container"
+      orig=${orig%$'\r'}
+      p06_model_file="$file"; p06_model_off="$off"; p06_model_orig="$orig"
+      trap p06_model_restore EXIT       # whatever happens next, the byte goes back
+      rc1=$(supply_run python /checks/p06.py model-verify)
+      p06_model_restore; trap - EXIT
+      rc2=$(supply_run python /checks/p06.py model-verify)
+      python3 - "$rc0" "$rc1" "$rc2" <<'PY'
+import re, sys
+def f(s, k): m = re.search(k + r"=(\S+)", s); return m.group(1) if m else "none"
+a, b, c = sys.argv[1:4]
+print(f"app_model_unchanged_exit={f(a,'exit')} app_model_changed_in_place_exit={f(b,'exit')} app_model_changed_named={'yes' if f(b,'model') == 'quarantine' else 'no'} app_model_restored_exit={f(c,'exit')}")
+print(f"(the verification said: unchanged {a}; changed in place {b}; restored {c})")
+PY
+      ;;
+    *) supply_run python /checks/p06.py "$@" ;;
+  esac
+}
+
+# Project 11: the release pipeline. It builds the change in a scratch copy and a second Compose project; see pipeline/run.sh.
+cmd_pipeline() {
+  case "${1:-}" in
+    run) shift; bash "$HERE/pipeline/run.sh" "$@" ;;
+    policy) cat "$HERE/pipeline/release-policy.yaml" 2>/dev/null || die "no pipeline/release-policy.yaml yet (you write it in Project 11, Part C)" ;;
+    changes) ls "$HERE/pipeline/changes" | grep -v '^lib.sh$' ;;
+    *) die "usage: findesk pipeline run <change> | policy | changes" ;;
+  esac
+}
+cmd_releases() {
+  local f="$HERE/pipeline/state/releases.jsonl"
+  [ -s "$f" ] || { echo "no releases recorded yet"; return 0; }
+  jq -r '[.time, .change, .decision, (if (.refused_by | length) > 0 then (.refused_by | join(",")) elif .decision == "partial" then "ran " + (.ran | join(",")) elif .decision == "error" then (.reason // "") else "" end)] | @tsv' "$f" | column -t -s "$(printf '\t')"
 }
 
 # Runs every check in labs/<module>/checks.json: the same file the course's checks runner reads.
@@ -202,11 +1138,37 @@ cmd_check() {
     p02-optional) file="$ROOT/labs/m3/optional.checks.json" ;;
     p03) file="$ROOT/labs/m4/checks.json" ;;
     p03-optional) file="$ROOT/labs/m4/optional.checks.json" ;;
+    p04) file="$ROOT/labs/m5/checks.json" ;;
+    p04-optional) file="$ROOT/labs/m5/optional.checks.json" ;;
+    p09) file="$ROOT/labs/m10/checks.json" ;;
+    p09-optional) file="$ROOT/labs/m10/optional.checks.json" ;;
+    p10) file="$ROOT/labs/m11/checks.json" ;;
+    p10-optional) file="$ROOT/labs/m11/optional.checks.json" ;;
+    p11) file="$ROOT/labs/m12/checks.json" ;;
+    p11-optional) file="$ROOT/labs/m12/optional.checks.json" ;;
+    p12) file="$ROOT/labs/m13/checks.json" ;;
+    p12-optional) file="$ROOT/labs/m13/optional.checks.json" ;;
+    p13) file="$ROOT/labs/m14/checks.json" ;;
+    p13-optional) file="$ROOT/labs/m14/optional.checks.json" ;;
+    p05) file="$ROOT/labs/m6/checks.json" ;;
+    p05-optional) file="$ROOT/labs/m6/optional.checks.json" ;;
+    p06) file="$ROOT/labs/m7/checks.json" ;;
+    p06-optional) file="$ROOT/labs/m7/optional.checks.json" ;;
+    p07) file="$ROOT/labs/m8/checks.json" ;;
+    p07-optional) file="$ROOT/labs/m8/optional.checks.json" ;;
+    p08) file="$ROOT/labs/m9/checks.json" ;;
+    p08-optional) file="$ROOT/labs/m9/optional.checks.json" ;;
+    p14) file="$ROOT/labs/m15/checks.json" ;;
+    p14-optional) file="$ROOT/labs/m15/optional.checks.json" ;;
     *) die "no checker for $project yet" ;;
   esac
   cd "$ROOT"
-  mode=$(curl -fs http://localhost:$PORT/healthz | jq -r .llm_mode)
-  echo "LLM mode: $mode (the checker asserts on enforcement, so the verdict does not depend on the mode)"
+  case "$project" in
+    p12*) mode=none; echo "Cluster: kind-$K8S_NAME (the checker asks the cluster itself: exit codes, kernel reports, admission refusals, refused connections)" ;;
+    *) mode=$(curl -fs http://localhost:$PORT/healthz | jq -r .llm_mode)
+       echo "LLM mode: $mode (the checker asserts on enforcement, so the verdict does not depend on the mode)" ;;
+  esac
+  exec 3>&2      # fd 3: the checks may print progress lines to the terminal while they run (the Project 11 probe does)
   local n i passed=0 score=0 max=0
   n=$(jq '.checks | length' "$file")
   for ((i = 0; i < n; i++)); do
@@ -215,7 +1177,12 @@ cmd_check() {
     cmd=$(jq -r ".checks[$i].run" "$file"); hint=$(jq -r ".checks[$i].hint // \"\"" "$file"); weight=$(jq -r ".checks[$i].weight // 1" "$file")
     kind=$(jq -r ".checks[$i].assert | keys[0]" "$file"); want=$(jq -r ".checks[$i].assert[]" "$file")
     if [ "$(jq -r ".checks[$i].needs // \"\"" "$file")" = live ] && [ "$mode" != live ]; then echo "SKIP  $id: needs live mode"; n=$((n - 1)); continue; fi
+    if [[ "$project" == p06* || "$project" == p07* || "$project" == p12* ]]; then     # Project 06 and 12 checks run real builds and take a while: one progress line each, on stderr (it is erased on a terminal)
+      if [ -t 2 ]; then printf '\r  running check %d of %d: %s ...\033[K' $((i + 1)) "$n" "$id" >&2; else echo "running check $((i + 1)) of $n: $id" >&2; fi
+    fi
+    starts=$(jq -r ".checks[$i].starts // \"\"" "$file"); [ -z "$starts" ] || echo "      $starts"      # a check that takes a while says so before it starts (Project 10)
     set +e; out=$(bash -c "{ $cmd ; } 2>&1"); code=$?; set -e
+    if [[ "$project" == p06* || "$project" == p07* || "$project" == p12* ]] && [ -t 2 ]; then printf '\r\033[K' >&2; fi
     case "$kind" in
       exit)     [ "$code" = "$want" ] && ok=1 ;;
       contains) grep -qF -- "$want" <<<"$out" && ok=1 ;;
@@ -224,21 +1191,44 @@ cmd_check() {
     esac
     max=$((max + weight))
     if [ "$ok" = 1 ]; then passed=$((passed + 1)); score=$((score + weight)); echo "PASS  $id: $describe"
-    else echo "FAIL  $id: $describe"; echo "      observed: $(head -n 3 <<<"$out" | tr '\n' ' ' | cut -c1-160)"; [ -n "$hint" ] && echo "      where to look: $hint"; fi
+    else
+      seen=$(head -n 3 <<<"$out" | tr '\n' ' ')
+      if [[ "$project" == p10* ]] && [ "${#seen}" -gt 160 ]; then seen="${seen:0:160}"; seen="${seen% *} ..."; else seen="$(cut -c1-160 <<<"$seen")"; fi      # Project 10 ends a long observed line at a word, with an ellipsis
+      echo "FAIL  $id: $describe"; echo "      observed: $seen"; [ -n "$hint" ] && echo "      where to look: $hint"
+    fi
   done
   echo; echo "$passed/$n checks, score $score/$max"
+  [[ "$project" != p14* ]] || echo "hints used: $( (sort -u "$HERE/assessment/hints.log" 2>/dev/null || true) | wc -l | tr -d ' ') (a hint never fails a check)"
   [ "$passed" = "$n" ]
+}
+
+# clean: what `down` keeps (the database volume) and what a build leaves (the images this lab built) are removed, with no project name to type.
+# The pipeline tools image and the scanner cache are shared by every copy of the course on the machine: only the first copy removes them.
+cmd_clean() {
+  docker rm -f "$WS" >/dev/null 2>&1 || true
+  dcp down --volumes --rmi local --remove-orphans >/dev/null 2>&1 || true
+  local img
+  for img in "findesk-supply:${FINDESK_PROJECT:-p06}" "$K8S_IMAGE" "${FINDESK_UT_PROJECT:-findesk-ut}-app:latest" ; do docker image rm "$img" >/dev/null 2>&1 || true; done
+  if [ -z "${FINDESK_PROJECT:-}" ]; then
+    docker image rm findesk-pipeline-tools:2 >/dev/null 2>&1 || true
+    docker volume rm fd-pipeline-trivy >/dev/null 2>&1 || true
+  fi
+  echo "clean: the containers, the database volume and the images this lab built are removed (images pulled from a registry, such as the database image, stay)"
 }
 
 case "${1:-}" in
   up) cmd_up ;;
-  down) docker compose down ;;
+  clean) cmd_clean ;;
+  down) docker rm -f "$WS" >/dev/null 2>&1 || true; dcp down ;;
   reset) shift; cmd_reset "$@" ;;
   checkpoint) shift; cmd_checkpoint "$@" ;;
   restart) cmd_restart ;;
   check) shift; cmd_check "$@" ;;
   test) shift; cmd_test "$@" ;;
   context) cmd_context ;;
+  usage) shift; cmd_usage "$@" ;;
+  credential) shift; cmd_credential "$@" ;;
+  rotate-key) cmd_rotate_key ;;
   ledger) shift; cmd_ledger "$@" ;;
   approvals) shift; cmd_approvals "$@" ;;
   psql) shift; cmd_psql "$@" ;;
@@ -249,6 +1239,36 @@ case "${1:-}" in
   audit) cmd_audit ;;
   outbox) cmd_outbox ;;
   demo) shift; cmd_demo "$@" ;;
+  alerts) cmd_alerts ;;
+  triage) shift; cmd_triage "$@" ;;
+  sent) shift; cmd_sent "$@" ;;
+  actions) cmd_actions ;;
+  reopen) cmd_reopen ;;
+  summaries) shift; cmd_summaries "$@" ;;
+  token) shift; cmd_token "$@" ;;
+  assistant) shift; case "${1:-}" in run|call|rotate|deploy) cmd_assistant_p05 "$@" ;; *) cmd_assistant "$@" ;; esac ;;
+  forge) shift; cmd_forge "$@" ;;
+  workspace) shift; cmd_workspace "$@" ;;
+  claims) shift; cmd_claims "$@" ;;
+  mcp) shift; cmd_mcp "$@" ;;
+  mcp-audit) cmd_mcp_audit ;;
+  docs) shift; cmd_docs "$@" ;;
+  pipeline) shift; cmd_pipeline "$@" ;;
+  supply) shift; cmd_supply "$@" ;;
+  eval) shift; cmd_eval "$@" ;;
+  weak) shift; cmd_weak "$@" ;;
+  releases) cmd_releases ;;
+  attack) cmd_attack ;;
+  normal) cmd_normal ;;
+  snapshot) shift; cmd_snapshot "$@" ;;
+  timeline) shift; cmd_timeline "$@" ;;
+  recover) cmd_recover ;;
+  incident) shift; cmd_incident "$@" ;;
+  ir) shift; cmd_ir "$@" ;;
   probe) shift; cmd_probe "$@" ;;
-  *) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  k8s) shift; cmd_k8s "$@" ;;
+  abuse) shift; cmd_abuse "$@" ;;
+  surface) cmd_surface ;;
+  hint) shift; cmd_hint "$@" ;;
+  *) sed -n '2,58p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

@@ -1,0 +1,24 @@
+{
+  "checks": [
+    {
+      "id": "opt-ai-policy-only-change",
+      "describe": "a change that passes the secret, code, dependency and image scans is still refused, by the AI-policy gate alone",
+      "run": "labs/findesk/findesk probe p11 opt-ai-only",
+      "assert": {
+        "matches": "^exit=1 refused_by=ai_policy$"
+      },
+      "weight": 2,
+      "hint": "Run ./findesk pipeline run only-ai-policy. Which gate printed BLOCK?"
+    },
+    {
+      "id": "opt-noisy-check-tuned-not-off",
+      "describe": "a noisy code finding is passed by a policy exception with an owner and an expiry, while the unsafe shell call is still refused by the same code scan",
+      "run": "labs/findesk/findesk probe p11 opt-noisy",
+      "assert": {
+        "matches": "^noisy_change=partial:\\[\\] unsafe_change=1:\\[code\\] exception_names_one_finding_with_owner_and_expiry=yes$"
+      },
+      "weight": 3,
+      "hint": "Optional section: add an exception for the finding id to release-policy.yaml with owner, reason and an expires date."
+    }
+  ]
+}

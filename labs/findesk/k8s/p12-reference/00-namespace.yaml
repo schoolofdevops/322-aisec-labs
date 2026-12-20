@@ -1,0 +1,8 @@
+# The namespace of the FinDesk application. The label below makes the API server refuse any pod that breaks the Restricted level.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: app
+  labels:
+    app.kubernetes.io/part-of: findesk
+    pod-security.kubernetes.io/enforce: restricted

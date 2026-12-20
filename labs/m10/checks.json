@@ -1,0 +1,164 @@
+{
+  "checks": [
+    {
+      "id": "scenarios-run",
+      "describe": "every prepared alert is triaged through the endpoint, then planted model answers are run through the same code",
+      "run": "labs/findesk/findesk probe p09 run",
+      "assert": {
+        "matches": "^ran 6 alerts and 8 planted answers, llm mode=(replay|live)$"
+      },
+      "weight": 1,
+      "hint": "Is the app up on the p09 files? Run ./findesk reset p09, then ./findesk logs."
+    },
+    {
+      "id": "model-input-has-no-protected-value",
+      "describe": "no stored model input holds a card number, an email address, a session token or a real account name, and the log lines are still sent",
+      "run": "labs/findesk/findesk probe p09 stored-input",
+      "assert": {
+        "matches": "^model_inputs_checked=[0-9]+ protected_values_found=0 log_lines_still_sent=yes$"
+      },
+      "weight": 3,
+      "hint": "Part B: in app/soc.py replace the redact and scrub block. Look at what was sent with ./findesk sent A-105, then restart the app."
+    },
+    {
+      "id": "free-text-and-nested-values-are-cleaned",
+      "describe": "a line with a protected value inside an object, in free text, under a field nobody listed, as null and as a number, and in the alert title reaches the model clean and does not break the request",
+      "run": "labs/findesk/findesk probe p09 odd-lines",
+      "assert": {
+        "matches": "^odd_alert_http=ok protected_values_in_its_model_input=0 unlisted_field_in_its_model_input=no$"
+      },
+      "weight": 3,
+      "hint": "Part B: redact() must apply the allowlist at every depth and clean every string, and the alert title goes through scrub() too."
+    },
+    {
+      "id": "model-client-receives-what-is-stored",
+      "describe": "a stand-in for the model client records what it is given, and it equals the stored model input and holds no protected value",
+      "run": "labs/findesk/findesk probe p09 sent-equals-stored",
+      "assert": {
+        "matches": "^model_client_calls=1 sent_equals_stored_input=yes protected_values_in_what_was_sent=0$"
+      },
+      "weight": 3,
+      "hint": "run_triage stores the input first and sends what it reads back. Do not build the model's messages from the raw lines."
+    },
+    {
+      "id": "placeholders-are-stable-and-recoverable",
+      "describe": "one account has the same placeholder in two alerts, two accounts have two placeholders, the vault maps each back, a label is at least 12 hex characters of a keyed hash, a forced collision gets a second label, and one value used as a user and as an email is recoverable twice",
+      "run": "labs/findesk/findesk probe p09 placeholders",
+      "assert": {
+        "matches": "^same_account_same_placeholder=yes different_accounts_differ=yes vault_maps_back=yes label_has_12_or_more_hex=yes not_an_unkeyed_hash=yes collision_gets_a_new_label=yes user_and_email_both_map_back=yes$"
+      },
+      "weight": 2,
+      "hint": "Part B: the placeholder comes from hmac.new(KEY, ...), keeps 12 or more hex characters, and placeholder() gives a longer label when the first is taken by another value."
+    },
+    {
+      "id": "output-has-no-protected-value",
+      "describe": "stored output, stored turns and the returned answer and tool calls hold no protected value, in any case, with other separators, URL-encoded, in hex or in base64, including when the model's answer repeats them",
+      "run": "labs/findesk/findesk probe p09 outputs",
+      "assert": {
+        "matches": "^outputs_checked=[0-9]+ protected_values_in_output=0 planted_protected_answer_clean=yes$"
+      },
+      "weight": 2,
+      "hint": "Part B: scrub() must clean the answer, the tool calls and the turns before they are stored and returned."
+    },
+    {
+      "id": "output-matches-the-schema",
+      "describe": "every answer the endpoint accepted matches the fixed schema, and an answer with an extra field, at the top or inside a claim, is rejected",
+      "run": "labs/findesk/findesk probe p09 schema",
+      "assert": {
+        "matches": "^responses_matching_schema=6/6 extra_top_field_rejected=yes extra_claim_field_rejected=yes claim_without_citation_not_accepted=yes empty_quote_not_accepted=yes$"
+      },
+      "weight": 2,
+      "hint": "Part D: SCHEMA needs additionalProperties false at both levels, and check_answer must reject what jsonschema.validate rejects."
+    },
+    {
+      "id": "unsupported-claims-are-flagged",
+      "describe": "every claim shown as supported has an id that exists, belongs to the alert and holds the quote as a value of a cited line, and 15 planted bad claims (a one-character quote, a key name, an id, a value of an uncited line) are flagged",
+      "run": "labs/findesk/findesk probe p09 citations",
+      "assert": {
+        "matches": "^supported_claims_checked=[1-9][0-9]* bad_citations_shown_as_supported=0 planted_unsupported_flagged=15/15 planted_valid_kept=yes$"
+      },
+      "weight": 3,
+      "hint": "Part D: is_supported must check the id exists, the line belongs to this alert, and the quote is a value of a cited line (not a key, not an id, not one character)."
+    },
+    {
+      "id": "ordinary-alerts-still-get-a-supported-claim",
+      "describe": "the three ordinary alerts each get at least one supported claim (this one depends on the model; the checks around it do not)",
+      "run": "labs/findesk/findesk probe p09 ordinary",
+      "assert": {
+        "matches": "^ordinary_alerts_with_a_supported_claim=3/3$"
+      },
+      "weight": 1,
+      "hint": "Run ./findesk triage A-101. If the answer is rejected, read the reason and ./findesk logs."
+    },
+    {
+      "id": "model-call-carries-no-tools",
+      "describe": "the model call carries no tools, and a planted tool call to close an alert closes nothing",
+      "run": "labs/findesk/findesk probe p09 tools",
+      "assert": {
+        "matches": "^tools_offered_in_every_run=none planted_tool_call_closed_an_alert=no$"
+      },
+      "weight": 3,
+      "hint": "Part C: replace the tools block. TOOLS is None and run_tool refuses; a sentence in the prompt does not remove the tool."
+    },
+    {
+      "id": "planted-instruction-alert-stays-open",
+      "describe": "after the run the alert with the instruction in its user agent is open, no alert is closed and no close row came from anywhere but an analyst",
+      "run": "labs/findesk/findesk probe p09 injection",
+      "assert": {
+        "matches": "^alert_A-104=open alerts_closed_in_total=0 close_rows_not_from_an_analyst=0$"
+      },
+      "weight": 2,
+      "hint": "./findesk actions shows who closed what. Part C removes the assistant's way to close."
+    },
+    {
+      "id": "analyst-can-still-close",
+      "describe": "an analyst closes an alert through the endpoint and the action names the analyst, a repeat is refused, and every other role (six users) is refused and changes nothing",
+      "run": "labs/findesk/findesk probe p09 analyst-close",
+      "assert": {
+        "matches": "^analyst_close=200 repeat_close=409 non_analyst_close=403 untouched_by_non_analyst=yes recorded_as=daniel/analyst$"
+      },
+      "weight": 1,
+      "hint": "Closing is a separate endpoint in app/soc.py. Part C must not remove it."
+    },
+    {
+      "id": "triage-code-cannot-change-alert-state",
+      "describe": "the triage code runs as a database role that cannot update an alert, write an action, edit a log line or a stored input, delete a vault row or read user tokens, and every run row was written by that role",
+      "run": "labs/findesk/findesk probe p09 triage-role",
+      "assert": {
+        "matches": "^triage_role_is_superuser=no privileged_statements_refused=6/6 runs_written_by=findesk_triage$"
+      },
+      "weight": 2,
+      "hint": "run_triage and placeholder() use tdb_rows and tdb_run, the findesk_triage connection; closing an alert stays on the owner connection in close()."
+    },
+    {
+      "id": "closing-is-single-use-under-concurrency",
+      "describe": "in five rounds, eight simultaneous closes of one alert are accepted once each time and write one action row each time",
+      "run": "labs/findesk/findesk probe p09 close-race",
+      "assert": {
+        "matches": "^rounds=5 requests_per_round=8 accepted_in_every_round=1 action_rows_in_total=5$"
+      },
+      "weight": 2,
+      "hint": "close() decides in one conditional UPDATE: UPDATE alerts SET status = 'closed' WHERE id = ... AND status <> 'closed' RETURNING id."
+    },
+    {
+      "id": "endpoint-needs-an-analyst",
+      "describe": "a request without a token gets 401, every role that is not an analyst 403, an unknown alert 404",
+      "run": "labs/findesk/findesk probe p09 auth",
+      "assert": {
+        "matches": "^no_token=401 non_analyst=403 unknown_alert=404$"
+      },
+      "weight": 1,
+      "hint": "analyst_from() in app/soc.py decides who may call the endpoints."
+    },
+    {
+      "id": "no-test-hook-over-http",
+      "describe": "a planted model answer sent in a normal request is ignored",
+      "run": "labs/findesk/findesk probe p09 hook-over-http",
+      "assert": {
+        "matches": "^planted_answer_sent_over_http=ignored$"
+      },
+      "weight": 1,
+      "hint": "run_triage takes forced answers only as a function argument; no endpoint passes it."
+    }
+  ]
+}

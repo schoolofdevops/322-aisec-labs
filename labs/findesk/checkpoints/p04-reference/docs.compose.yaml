@@ -1,0 +1,21 @@
+# How the local `docs` MCP server is launched. The helper runs it as a container when an assistant (or ./findesk docs) calls it.
+name: ${FINDESK_PROJECT:-findesk}
+
+services:
+  docs:
+    image: ${FINDESK_PROJECT:-findesk}-app
+    profiles: ["docs"]
+    command: ["python", "-I", "/data/server.py"]
+    # Limit 1, files: one narrow folder, read-only; the container's own filesystem is read-only too, with one small scratch folder
+    volumes:
+      - ./mcpdocs:/data:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m
+    # Limit 2, network: none
+    network_mode: none
+    # Limit 3, environment: no `environment:` and no `env_file:` here, so nothing from the application is handed on
+    # Rights the process does not need
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    user: "65534:65534"

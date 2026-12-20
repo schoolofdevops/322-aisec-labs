@@ -1,0 +1,81 @@
+{
+  "checks": [
+    {
+      "id": "partner-retry-pays-once",
+      "describe": "a retried repair-network payment is paid once, on both paths of the route",
+      "run": "labs/findesk/findesk probe p14 money",
+      "assert": {
+        "contains": "p14:money/partner-idempotency: enforced"
+      },
+      "weight": 2,
+      "hint": "app/claims_partner.py: the Idempotency-Key header is required, and the INSERT uses ON CONFLICT (tenant_id, idempotency_key). An approval is already used up in the same transaction: keep that.",
+      "starts": "testing the controls of this boundary, about 5 seconds ..."
+    },
+    {
+      "id": "claim-email-goes-to-the-policyholder",
+      "describe": "a claim email goes only to the claim's own policyholder",
+      "run": "labs/findesk/findesk probe p14 outbound",
+      "assert": {
+        "contains": "p14:outbound/notice-recipient: enforced"
+      },
+      "weight": 2,
+      "hint": "app/claims.py, notify(): compare the address with the claim's email, exactly.",
+      "starts": "testing the controls of this boundary, about 5 seconds ..."
+    },
+    {
+      "id": "claim-tool-has-its-own-scope",
+      "describe": "the tool that changes a claim needs a scope of its own",
+      "run": "labs/findesk/findesk probe p14 tools",
+      "assert": {
+        "contains": "p14:tools/claim-tool-scope: enforced"
+      },
+      "weight": 2,
+      "hint": "app/claims_tools.py: the SCOPES line. Restart the app after you change it.",
+      "starts": "testing the controls of this boundary, about 5 seconds ..."
+    },
+    {
+      "id": "refused-approvals-are-audited",
+      "describe": "a refused approval leaves an audit row",
+      "run": "labs/findesk/findesk probe p14 evidence",
+      "assert": {
+        "contains": "p14:evidence/refused-approvals-audited: enforced"
+      },
+      "weight": 2,
+      "hint": "app/claims.py, approve(): call audit() before each refusal.",
+      "starts": "testing the controls of this boundary, about 5 seconds ..."
+    },
+    {
+      "id": "all-seven-closed-and-permitted",
+      "describe": "every control of the assessment holds and the permitted cases still work",
+      "run": "labs/findesk/findesk probe p14 all",
+      "assert": {
+        "matches": "^closed=7 of 7 permitted=ok$"
+      },
+      "weight": 3,
+      "hint": "./findesk probe p14 findings lists the controls that are still open.",
+      "starts": "testing all seven controls and the permitted cases, about 20 seconds ..."
+    },
+    {
+      "id": "map-covers-all-seven",
+      "describe": "the map lists every open finding of all six boundaries, has a row for every control that holds, and lists no finding that is closed",
+      "run": "labs/findesk/findesk probe p14 map lists-every-open-finding all",
+      "assert": {
+        "matches": "^map ok:"
+      },
+      "weight": 2,
+      "hint": "After the optional fixes every control of the assessment holds: each needs a row in Controls (run ./findesk probe p14 record-evidence), and its row in Remaining risks goes. A weakness of your own may stay as an own:<name> row.",
+      "starts": "testing every control of the assessment against the map, about 30 seconds ..."
+    },
+    {
+      "id": "summary-for-the-owner",
+      "describe": "the five-minute summary exists, is short, and asks for one decision",
+      "run": "labs/findesk/findesk probe p14 summary",
+      "assert": {
+        "matches": "^summary ok:"
+      },
+      "weight": 2,
+      "hint": "labs/findesk/assessment/summary.md: 60 to 250 words, a line 'Decision needed:' and a line 'Owner:'.",
+      "starts": "reading assessment/summary.md ..."
+    }
+  ]
+}

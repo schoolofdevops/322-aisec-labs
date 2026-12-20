@@ -1,0 +1,14 @@
+# The lab's cluster: one node, the node image pinned by tag and digest. The kubeadm timeouts are longer than the defaults so that
+# a busy laptop does not fail the first start. Created by ./findesk k8s up under the name findesk (override: FINDESK_K8S_NAME).
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+    image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+kubeadmConfigPatches:
+  - |
+    kind: InitConfiguration
+    apiVersion: kubeadm.k8s.io/v1beta4
+    timeouts:
+      kubernetesAPICall: 5m0s
+      controlPlaneComponentHealthCheck: 10m0s

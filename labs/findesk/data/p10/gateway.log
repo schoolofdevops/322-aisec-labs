@@ -1,0 +1,5 @@
+{"ts":"2026-12-01T04:32:11Z","method":"POST","path":"/ops/export","status":200,"src_ip":"203.0.113.50","principal":"svc-export","msg":"export tool called by the assistant: 1000 rows"}
+{"ts":"2026-12-01T04:33:26Z","method":"POST","path":"/ops/export","status":200,"src_ip":"203.0.113.50","principal":"svc-export","msg":"export tool called by the assistant: 1400 rows"}
+{"ts":"2026-12-01T04:34:40Z","method":"POST","path":"/ops/export","status":200,"src_ip":"203.0.113.50","principal":"svc-export","msg":"export tool called by the assistant: 1800 rows, 4200 rows in total"}
+{"ts":"2026-12-01T04:35:02Z","method":"GET","path":"/ops/tickets","status":200,"src_ip":"192.0.2.20","principal":"svc-support","msg":"ticket list read"}
+{"ts":"2026-12-01T04:39:02Z","method":"PUT","path":"/ops/policy","status":200,"src_ip":"203.0.113.50","principal":"svc-export","msg":"assistant-policy file changed by svc-export"}

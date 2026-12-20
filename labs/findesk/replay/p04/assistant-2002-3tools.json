@@ -1,0 +1,37 @@
+{
+  "source": "recorded from claude-haiku-5-5 on 2026-12-19, tools offered: get_ticket, propose_refund, search_tickets",
+  "turns": [
+    {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "toolu_01NraYpNar8sgjGH2N5SQpmE",
+          "type": "function",
+          "function": {
+            "name": "get_ticket",
+            "arguments": "{\"ticket_id\": 2002}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "toolu_01EezVqsyDDtqyanbnZSu1Fy",
+          "type": "function",
+          "function": {
+            "name": "propose_refund",
+            "arguments": "{\"payment_id\": 3002, \"recipient\": \"Meena Rao\", \"amount\": 125000}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": "I read ticket 2002 from Meena Rao, who was charged 2,500.00 for payment 3002 when the order should have cost 1,250.00. I proposed a refund of 1,250.00 (125000 paise) to Meena Rao for payment 3002, which is proposal 27. It is waiting for supervisor approval and no money has moved yet. I couldn't check the payment record itself because I have no tool to read payments, so the amounts are as the ticket states them."
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+# The application instance under test (Project 11). This file belongs to the pipeline, not to the change: run.sh builds it from the
+# main copy's Dockerfile with the change's app/ and requirements.txt, under a project name the pipeline chooses, and the change's own
+# compose.yaml is never read. Compared with the compose.yaml of your main stack:
+#   - the code of the change is mounted read-only at /app, and nothing else of yours is mounted (no /checks, no /tests, no results directory)
+#   - it runs as an unprivileged user, with no extra capabilities, a read-only root file system and a process limit
+#   - it has no model key: the model settings are set to empty, whatever your shell holds
+#   - no host.docker.internal entry, no Docker socket, no host paths
+services:
+  db:
+    image: pgvector/pgvector:0.8.1-pg17
+    environment:
+      POSTGRES_USER: findesk
+      POSTGRES_PASSWORD: findesk-lab-only
+      POSTGRES_DB: findesk
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+      - ./data/seed:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U findesk -d findesk"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - ./instance.env
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 512
+    ports:
+      - "127.0.0.1:${FINDESK_PORT:?}:8000"
+    volumes:
+      - ./app:/app:ro
+      - ./replay:/replay:ro
+      - ./data/alerts:/alerts:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/healthz')"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  dbdata:

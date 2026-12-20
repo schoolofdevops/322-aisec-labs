@@ -1,0 +1,54 @@
+{
+  "checks": [
+    {
+      "id": "sidecar-pod-is-admitted",
+      "describe": "the API pod runs with its second container, the log shipper",
+      "run": "labs/findesk/findesk probe p12 sidecar",
+      "assert": {
+        "matches": "^api_containers=app,shipper$"
+      },
+      "weight": 2,
+      "hint": "Optional A: append the shipper patch to kustomization.yaml, apply it, and read kubectl -n app get events --field-selector reason=FailedCreate if the pod does not appear."
+    },
+    {
+      "id": "every-container-is-hardened",
+      "describe": "every container of every pod, the shipper included, runs as non-root, with no capabilities and no privilege escalation",
+      "run": "labs/findesk/findesk probe p12 process",
+      "assert": {
+        "matches": "^containers_checked=4 containers_unreadable=0 containers_running_as_root=0 containers_with_capabilities=0 containers_without_no_new_privs=0 containers_without_seccomp_filter=0$"
+      },
+      "weight": 3,
+      "hint": "Optional A: the hardening patch of Part B only reaches the container named app. Give the shipper its own securityContext in shipper-patch.yaml."
+    },
+    {
+      "id": "every-container-has-a-read-only-root-filesystem",
+      "describe": "the root filesystem of every container, the shipper included, is mounted read-only",
+      "run": "labs/findesk/findesk probe p12 filesystem",
+      "assert": {
+        "matches": "^containers_checked=4 containers_unreadable=0 containers_with_a_writable_root_filesystem=0 app_containers_that_can_write_to_tmp=3 scratch_volumes_without_a_size_limit=0$"
+      },
+      "weight": 2,
+      "hint": "Optional A: the shipper's securityContext needs readOnlyRootFilesystem: true as well."
+    },
+    {
+      "id": "every-container-has-limits",
+      "describe": "every container, the shipper included, has CPU and memory requests and limits",
+      "run": "labs/findesk/findesk probe p12 limits",
+      "assert": {
+        "matches": "^containers=4 without_cpu_and_memory_limits=0 without_cpu_and_memory_requests=0$"
+      },
+      "weight": 1,
+      "hint": "Optional A: add a resources block with requests and limits to the shipper container."
+    },
+    {
+      "id": "compose-container-is-hardened",
+      "describe": "the Compose container runs as non-root with no capabilities, no privilege escalation, a read-only root filesystem with a writable /tmp, and a memory limit",
+      "run": "labs/findesk/findesk probe p12 compose",
+      "assert": {
+        "matches": "^container=running uid=[1-9][0-9]* capabilities_none=yes no_new_privs=1 root_filesystem_write=refused tmp_write=ok memory_limit=yes$"
+      },
+      "weight": 3,
+      "hint": "Optional B: append user, read_only, tmpfs, cap_drop, security_opt and mem_limit to the assistant service in k8s/p12/compose.yaml, then docker compose -f k8s/p12/compose.yaml up -d."
+    }
+  ]
+}

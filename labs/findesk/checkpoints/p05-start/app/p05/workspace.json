@@ -1,0 +1,8 @@
+{
+  "network": "default",
+  "mounts": ["worktree:/work", "devhome:/home/dev"],
+  "env": {
+    "GIT_TOKEN": "@dev",
+    "PROVIDER_API_KEY": "@provider"
+  }
+}

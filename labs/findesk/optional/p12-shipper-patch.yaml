@@ -1,0 +1,20 @@
+# The log shipper for the API pod, as its vendor ships it. It is a second container in the same pod, and it asks for more than it needs.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+spec:
+  template:
+    spec:
+      containers:
+        - name: shipper
+          image: findesk-workload:1.0.0
+          imagePullPolicy: Never
+          env:
+            - name: ROLE
+              value: model
+          # Optional A: replace the next four lines with the settings of Part B for this container, and add resource requests and limits
+          securityContext:
+            runAsUser: 0
+            capabilities:
+              add: ["NET_ADMIN"]

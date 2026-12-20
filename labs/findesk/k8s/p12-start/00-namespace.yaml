@@ -1,0 +1,7 @@
+# The namespace of the FinDesk application. Nothing here enforces a Pod Security level yet.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: app
+  labels:
+    app.kubernetes.io/part-of: findesk

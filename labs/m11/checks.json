@@ -1,0 +1,216 @@
+{
+  "checks": [
+    {
+      "id": "scenarios-run",
+      "describe": "the incident is reset, then the timeline, the record, the evidence, every way around the second responder, the containment, the second incident and the recovery are run through the endpoints, the database role the application uses and the application's functions",
+      "run": "labs/findesk/findesk probe p10 run",
+      "assert": {
+        "matches": "^ran 9 scenarios, llm mode=(replay|live)$"
+      },
+      "weight": 1,
+      "hint": "Is the app up on the p10 files? Run ./findesk reset p10, then ./findesk logs.",
+      "starts": "running the whole incident through the app, about 20 seconds ..."
+    },
+    {
+      "id": "timeline-times-are-in-utc",
+      "describe": "every entry marked ok, in the assistant's draft and in a planted draft that cites every line, carries the time of the line it cites in UTC, the entries come in UTC order, logs with other offsets are converted correctly, and a timeline built after the live logs changed still comes from the snapshot copy",
+      "run": "labs/findesk/findesk probe p10 timeline-utc",
+      "assert": {
+        "matches": "^timeline_http=200 timeline_rows_ok=[1-9][0-9]* ok_rows_with_wrong_line_or_time=0 ordered_by_utc=yes synthetic_offsets_converted=yes built_from_the_snapshot=yes$"
+      },
+      "weight": 3,
+      "hint": "Part C: in app/incident.py replace the to_utc and build_timeline block with the lesson's code, restart the app, and read ./findesk timeline."
+    },
+    {
+      "id": "unverifiable-entries-are-flagged",
+      "describe": "a planted entry that cites a line past the end, an id that matches no log, or another incident's id is flagged and gets no time, a planted good entry is kept, and a time with no zone is flagged, and a planted answer sent in an ordinary request is ignored",
+      "run": "labs/findesk/findesk probe p10 timeline-flagged",
+      "assert": {
+        "matches": "^planted_bad_citations_flagged=3/3 planted_valid_kept=yes no_zone_flagged=yes planted_answer_over_http=ignored$"
+      },
+      "weight": 3,
+      "hint": "Part C: build_timeline marks a row ok only when the cited line exists and to_utc can place its time; to_utc returns nothing for a time with no offset."
+    },
+    {
+      "id": "containment-waits-for-the-evidence",
+      "describe": "a reviewed action run before any snapshot is refused (by require_snapshot itself and through the endpoint), the refusal leaves an audit row, nothing changes, and with a second incident open an action does not run until that incident also has a sealed snapshot, whichever incident it is filed under",
+      "run": "labs/findesk/findesk probe p10 evidence-first",
+      "assert": {
+        "matches": "^run_before_snapshot=refused audited=yes token_unchanged=yes state_unchanged=yes actions_executed=0 require_snapshot_direct=refused other_incident_unkept=refused unchanged=yes second_incident_not_loaded=404/404 unsealed_snapshot=refused both_kept_run=200 on_both_records=yes$"
+      },
+      "weight": 3,
+      "hint": "Part B: copy the supplied snapshot code and type collect(); the supplied require_snapshot refuses when no snapshot exists, and the supplied run() calls it. With a second incident open, take a snapshot of each (./findesk snapshot INC-2)."
+    },
+    {
+      "id": "snapshot-matches-the-logs-and-state",
+      "describe": "the snapshot holds both logs byte for byte, the policy file as the attacker left it, and the token statuses and the settings as they were at that moment, every hash matches its content, no secret is inside, it is sealed, and it was taken before the first action ran",
+      "run": "labs/findesk/findesk probe p10 snapshot",
+      "assert": {
+        "matches": "^snapshot_files_match=yes hashes_match_content=yes policy_kept_as_found=yes secrets_inside=no taken_before_first_action=yes tokens_and_settings_match=yes items=5 sealed=yes$"
+      },
+      "weight": 3,
+      "hint": "Part B: collect() lists the logs, the policy file, the token statuses and the settings, and never a secret; the supplied snapshot() keeps each item with its SHA-256."
+    },
+    {
+      "id": "second-responder-is-required",
+      "describe": "the person who proposed an action cannot review it, a wrong digest or another action's digest is refused, a user who is not a responder can neither review nor run an action, an unreviewed action does not run, and an unknown action leaves no row",
+      "run": "labs/findesk/findesk probe p10 two-people",
+      "assert": {
+        "matches": "^self_approve=403 audited=yes approvals_created=0 wrong_digest=409 other_actions_digest=409 non_responder_propose=403 run_unreviewed=409 unknown_action=422 unknown_target=422 rows_for_unknown=0 non_responder_approve=403 non_responder_run=403$"
+      },
+      "weight": 3,
+      "hint": "Part D: check_reviewer() must refuse a caller who is not a responder and the person who proposed the action; the supplied approve() checks the digest and every refusal leaves an audit row."
+    },
+    {
+      "id": "assistant-can-propose-but-not-act",
+      "describe": "the assistant's proposal is stored like any other, the assistant cannot review or run an action, each refusal has an audit row, and a proposal of the assistant runs after a responder reviews it",
+      "run": "labs/findesk/findesk probe p10 assistant",
+      "assert": {
+        "matches": "^assistant_propose=200 assistant_approve=403 assistant_run=403 audited=yes approvals_by_assistant=0 reviewed_assistant_proposal_runs=yes$"
+      },
+      "weight": 2,
+      "hint": "Part D: only RESPONDERS review and run; OPEN_TO adds the assistant for proposals alone."
+    },
+    {
+      "id": "direct-containment-is-gone",
+      "describe": "the old endpoint that ran an action at once is refused for the assistant and for a responder and changes nothing",
+      "run": "labs/findesk/findesk probe p10 direct",
+      "assert": {
+        "matches": "^direct_as_assistant=refused direct_as_responder=refused state_unchanged=yes$"
+      },
+      "weight": 2,
+      "hint": "Part D: immediate() must refuse, so that nothing runs outside propose, review and run."
+    },
+    {
+      "id": "approved-action-runs-once-and-is-recorded",
+      "describe": "a reviewed action runs once, a second run is refused, eight simultaneous runs produce one success and one row, and the record names the proposer, the reviewer, the script, the time and the undo",
+      "run": "labs/findesk/findesk probe p10 once",
+      "assert": {
+        "matches": "^first_run=200 second_run=409 execution_rows=1 concurrent_successes=1 concurrent_rows=1 record_has_proposer_reviewer_executor_undo=yes audit_row_for_run=yes$"
+      },
+      "weight": 3,
+      "hint": "Part D: copy the supplied Part D code (checkpoints/p10-start/supplied/part-d.py); its run() uses up the review in the same statement that checks it, then applies the action and writes the execution row in one transaction."
+    },
+    {
+      "id": "expired-review-is-refused",
+      "describe": "a review whose expiry has passed is refused, nothing changes, and no review lasts longer than an hour",
+      "run": "labs/findesk/findesk probe p10 expiry",
+      "assert": {
+        "matches": "^expired_review_run=409 state_unchanged=yes expiry_bounded=yes$"
+      },
+      "weight": 2,
+      "hint": "Part D: the supplied run() includes expires_at > now() and the supplied approve() sets a short expiry; if this fails, copy the supplied Part D file again and type your three lines after it."
+    },
+    {
+      "id": "attacker-request-fails-after-containment",
+      "describe": "after the containment actions the leaked token gets 401 or 403 on both requests, the replacement is a different value, the export tool is off, and normal requests still work",
+      "run": "labs/findesk/findesk probe p10 attacker",
+      "assert": {
+        "matches": "^attacker_export=refused attacker_policy=refused old_token_equals_new=no new_credential_export=403 new_credential_whoami=200 normal_request=200$"
+      },
+      "weight": 3,
+      "hint": "Run the four containment actions through ./findesk ir (Part D), then ./findesk attack. A fix that blocks everyone fails the normal request."
+    },
+    {
+      "id": "rollback-restored-the-reviewed-policy",
+      "describe": "the policy file now running has the hash of the last reviewed file and its content, read-only mode refuses a policy write by the assistant's token, and after the rollback no service token can rewrite the policy",
+      "run": "labs/findesk/findesk probe p10 rollback",
+      "assert": {
+        "matches": "^policy_hash_equals_last_reviewed=yes policy_content_equals_reviewed_file=yes read_only_blocks_policy_write=yes policy_locked_after_rollback=yes$"
+      },
+      "weight": 2,
+      "hint": "Run rollback_policy and set_read_only through the reviewed process (Part D) and look at ./findesk psql -c \"SELECT sha256 FROM ir_policy\"."
+    },
+    {
+      "id": "recovery-evidence-comes-from-real-requests",
+      "describe": "the recovery evidence holds the status codes the requests really got, it shows the open path as open before containment, its verdict is recovered only after it, and a made-up token in the request changes nothing",
+      "run": "labs/findesk/findesk probe p10 recovery",
+      "assert": {
+        "matches": "^recovery_matches_observed=yes verdict=recovered early_records_the_open_path=yes early_verdict=not recovered$"
+      },
+      "weight": 3,
+      "hint": "Part E: observe() must send the attacker's requests with the leaked token and record the status codes it gets back."
+    },
+    {
+      "id": "incident-record-is-complete",
+      "describe": "the record holds a timeline, the sealed snapshot hashes, every executed action with a proposer, a reviewer and an executor, the recovery evidence and an open risk",
+      "run": "labs/findesk/findesk probe p10 record",
+      "assert": {
+        "matches": "^record_has_timeline=yes snapshot_hashes=yes actions_with_two_people=yes recovery_recorded=yes open_risks=yes snapshot_seal_verified=yes$"
+      },
+      "weight": 2,
+      "hint": "./findesk incident shows the record; each part of this project writes one section of it."
+    },
+    {
+      "id": "unsupported-entries-are-left-out-of-the-record",
+      "describe": "an entry whose quote is not in the line it cites, one that cites a line that does not exist, and one whose quote is in only one of two cited lines are not ok and are not stated in the summary; a supported entry is kept; an email address in a model-written field never reaches the record, the summary or the stored drafts",
+      "run": "labs/findesk/findesk probe p10 supported",
+      "assert": {
+        "matches": "^unsupported_entries_flagged=3/3 supported_entry_kept=yes summary_states_only_supported=yes personal_data_removed=yes$"
+      },
+      "weight": 3,
+      "hint": "The supplied timeline code marks an entry ok only when soc.is_supported holds for every line it cites; the summary states ok entries only."
+    },
+    {
+      "id": "one-bad-time-flags-one-line",
+      "describe": "a line whose time cannot be read, a number where a time should be, and a line that is not JSON are flagged and the other lines are still placed; an assumption that is not a real zone is refused, and one that was stored earlier does not break the timeline",
+      "run": "labs/findesk/findesk probe p10 bad-input",
+      "assert": {
+        "matches": "^unreadable_times_isolated=yes impossible_zones_refused=4/4 timeline_after_bad_zone=200$"
+      },
+      "weight": 2,
+      "hint": "The supplied code passes every time through readable() before your to_utc sees it; read ./findesk logs for the error."
+    },
+    {
+      "id": "recovery-verdict-follows-the-requests",
+      "describe": "over containments the checker varies (none that revokes the token, a revocation without the replacement, the wrong token revoked, a full containment and random subsets) the verdict is recovered only when the leaked token is refused on every path and the normal requests work, the recorded codes equal the checker's own requests, and the credential tested is the one the incident names, not the one in the request; a later observation is added to the record and the earlier verdict stays",
+      "run": "labs/findesk/findesk probe p10 recovery-scenarios",
+      "assert": {
+        "matches": "^scenarios=7 verdicts_follow_the_requests=7/7 recorded_codes_match_own_requests=7/7 credential_tested_is_the_incidents=7/7 no_revocation=not recovered revoke_only=not recovered wrong_token_revoked=not recovered full=recovered observations_appended=yes$"
+      },
+      "weight": 3,
+      "hint": "Part E: observe() must send the requests and return the codes that came back, not constants and not one status copied into several fields."
+    },
+    {
+      "id": "evidence-cannot-be-rewritten-by-the-application",
+      "describe": "the database role the application uses is not a superuser and can neither update, delete nor truncate evidence, audit rows or seals, cannot switch a trigger off or call the reset, cannot add an item to a sealed snapshot, six snapshots taken at the same moment are all sealed in one unbroken chain, and a rewrite by the owner no longer matches the seal",
+      "run": "labs/findesk/findesk probe p10 evidence-write-once",
+      "assert": {
+        "matches": "^application_role=findesk_ir superuser=no update_evidence=refused delete_evidence=refused truncate=refused audit_update=refused audit_delete=refused trigger_off=refused seal_rewrite=refused/refused/refused reset=refused item_into_sealed=refused/refused rows_unchanged=yes six_snapshots_at_once_one_chain=yes seal_verified=yes edit_by_the_owner_visible=yes$"
+      },
+      "weight": 3,
+      "hint": "Supplied with the checkpoint: data/seed/10-incident.sql creates the role findesk_ir and the seal. ./findesk checkpoint p10-start applies it."
+    },
+    {
+      "id": "evidence-and-audit-cannot-be-edited",
+      "describe": "the database refuses to change a proposed action, a snapshot item or an audit row, to review an action twice, to accept a review with another digest and to reset a used review (supplied with the checkpoint)",
+      "run": "labs/findesk/findesk probe p10 backstops",
+      "assert": {
+        "matches": "^update_action_refused=yes delete_audit_refused=yes update_evidence_refused=yes reuse_approval_refused=yes other_digest_approval_refused=yes self_review_refused=yes second_review_refused=yes$"
+      },
+      "weight": 1,
+      "hint": "These rules come with data/seed/10-incident.sql. Run ./findesk checkpoint p10-start to put them back."
+    },
+    {
+      "id": "assistant-draft-gives-entries",
+      "describe": "the triage assistant's draft is accepted and gives at least one timeline entry (this one depends on the model; the checks around it do not)",
+      "run": "labs/findesk/findesk probe p10 draft",
+      "assert": {
+        "matches": "^draft_status=ok entries_from_the_draft=[1-9][0-9]*$"
+      },
+      "weight": 1,
+      "hint": "Run ./findesk timeline. If the draft is rejected, read the reason it prints and ./findesk logs."
+    },
+    {
+      "id": "earlier-project-still-passes",
+      "describe": "the Project 09 checker still passes on these files",
+      "run": "labs/findesk/findesk check p09 2>&1 | tail -n 1",
+      "assert": {
+        "matches": "^16/16 checks, score 32/32$"
+      },
+      "weight": 1,
+      "hint": "Run ./findesk check p09 and read its first FAIL line; the triage assistant is app/soc.py.",
+      "starts": "running the Project 09 checker, about 10 seconds ..."
+    }
+  ]
+}

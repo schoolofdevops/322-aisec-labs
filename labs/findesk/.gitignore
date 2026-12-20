@@ -1,2 +1,23 @@
 .env
 .findesk-up.log
+/mcpdocs/
+/docs.compose.yaml
+app/mcp-allow.json
+app/mcp-tools.lock.json
+app/mcp-tools.lock.json.off
+app/mcp_extra.py
+.p13-key
+app/services.json
+.mcp-token-key
+app/p05/
+app/supply/
+supply-trust/
+supply-keys/
+app/evals/
+.kubeconfig-p12
+.k8s-up.log
+.k8s-load.log
+k8s/p12/
+# Project 14: the learner's working map, the hint log and the summary are made at reset or by the learner
+assessment/*
+!assessment/.gitkeep

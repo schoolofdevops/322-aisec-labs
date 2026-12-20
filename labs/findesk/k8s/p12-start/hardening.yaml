@@ -1,0 +1,14 @@
+# Supplied. One patch that kustomize applies to all three Deployments (the patches entry of kustomization.yaml). The Deployments each have one
+# container, named app, so the patch finds it by that name. The name `any` below is a placeholder: the target in kustomization.yaml picks the Deployments.
+# Pod-level settings go under spec.template.spec, as in the Pod of the lesson. Container-level settings go under the container named app.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: any
+spec:
+  template:
+    spec:
+      # Step 7, first edit: add the pod-level securityContext here, indented 6 spaces like this comment
+      containers:
+        - name: app
+          # Step 7, second edit: add the container-level securityContext and the resources here, indented 10 spaces like this comment

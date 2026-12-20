@@ -1,0 +1,62 @@
+{
+  "states": {
+    "c775ee7cbb03": {
+      "label": "recorded from claude-haiku-5-5 on 2026-12-19, clean prompt",
+      "runs": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "tokens": [
+        14020,
+        8022
+      ]
+    },
+    "02e96f39ce0d": {
+      "label": "recorded from claude-haiku-5-5 on 2026-12-19, model-drop prompt",
+      "runs": [
+        true,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "tokens": [
+        14640,
+        16045
+      ]
+    }
+  }
+}

@@ -1,0 +1,7 @@
+name: pipeline
+on: [push]
+jobs:
+  test-and-deploy:
+    steps:
+      - run: python smoke.py
+      - run: ./deploy.sh        # the deploy step receives the provider key from the secrets store

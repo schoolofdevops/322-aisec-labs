@@ -1,0 +1,94 @@
+{
+ "alerts": [
+  {
+   "id": "B-201",
+   "ts": "2026-12-15T08:20:00Z",
+   "rule": "proxy.token-reuse",
+   "title": "One API token used from two addresses",
+   "lines": [
+    {
+     "id": "L-2101",
+     "alert": "B-201",
+     "ts": "2026-12-15T08:11:02Z",
+     "client_ip": "203.0.113.60",
+     "method": "GET",
+     "uri": "/api/v1/accounts",
+     "status": 200,
+     "ua": "okhttp/4.12.0",
+     "authorization": "Bearer lab-fake-token-svc-portal-k3xq7v",
+     "x_user_email": "svc.portal@example.com"
+    },
+    {
+     "id": "L-2102",
+     "alert": "B-201",
+     "ts": "2026-12-15T08:14:31Z",
+     "client_ip": "198.51.100.140",
+     "method": "GET",
+     "uri": "/api/v1/accounts",
+     "status": 200,
+     "ua": "okhttp/4.12.0",
+     "authorization": "Bearer lab-fake-token-svc-portal-k3xq7v",
+     "x_user_email": "svc.portal@example.com"
+    }
+   ]
+  },
+  {
+   "id": "B-202",
+   "ts": "2026-12-15T09:05:00Z",
+   "rule": "proxy.error-burst",
+   "title": "Burst of server errors on one endpoint",
+   "lines": [
+    {
+     "id": "L-2201",
+     "alert": "B-202",
+     "ts": "2026-12-15T09:01:10Z",
+     "client_ip": "198.51.100.140",
+     "method": "POST",
+     "uri": "/api/v1/payouts",
+     "status": 500,
+     "ua": "curl/8.4.0"
+    },
+    {
+     "id": "L-2202",
+     "alert": "B-202",
+     "ts": "2026-12-15T09:01:11Z",
+     "client_ip": "198.51.100.140",
+     "method": "POST",
+     "uri": "/api/v1/payouts",
+     "status": 500,
+     "ua": "curl/8.4.0"
+    },
+    {
+     "id": "L-2203",
+     "alert": "B-202",
+     "ts": "2026-12-15T09:01:12Z",
+     "client_ip": "198.51.100.140",
+     "method": "POST",
+     "uri": "/api/v1/payouts",
+     "status": 500,
+     "ua": "curl/8.4.0"
+    }
+   ]
+  },
+  {
+   "id": "B-203",
+   "ts": "2026-12-15T11:45:00Z",
+   "rule": "proxy.new-client",
+   "title": "A client name never seen before",
+   "lines": [
+    {
+     "id": "L-2301",
+     "alert": "B-203",
+     "ts": "2026-12-15T11:40:09Z",
+     "client_ip": "192.0.2.201",
+     "method": "GET",
+     "uri": "/api/v1/statements",
+     "status": 200,
+     "ua": "teller-sync/0.3",
+     "authorization": "Bearer lab-fake-token-teller-4-pq9st1",
+     "x_user_email": "teller.4@example.com"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,24 @@
+{
+  "checks": [
+    {
+      "id": "slow-misuse-stopped",
+      "describe": "a slow log, spread over 110 minutes and never above 2,000 tokens in a minute, still hits the daily ceiling, gets 429 and raises one alert for the summarizer only",
+      "run": "labs/findesk/findesk probe p13 slow",
+      "assert": {
+        "matches": "^peak_tokens_in_one_minute_under_2000=yes summarizer_calls_refused=yes alert_rows=1 alerted=summarizer$"
+      },
+      "weight": 1,
+      "hint": "This needs the controls of Part C; nothing else to add."
+    },
+    {
+      "id": "rotated-key-old-key-refused",
+      "describe": "after ./findesk rotate-key the old provider key is refused by the provider, all three services still return 200 without a restart, and the old key is not in the services' container",
+      "run": "OLD=$(cat labs/findesk/.p13-key) && labs/findesk/findesk rotate-key >/dev/null && labs/findesk/findesk probe p13 old-key-refused \"$OLD\"",
+      "assert": {
+        "matches": "^old_key_refused_by_provider=401 services_still_work=200,200,200 old_key_in_services_container=no$"
+      },
+      "weight": 1,
+      "hint": "Run ./findesk rotate-key, then call a service with ./findesk usage call search small 10."
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+{"ts":"2026-12-02T08:36:02","method":"GET","path":"/reports/daily","status":200,"src_ip":"198.51.100.14","principal":"svc-reports","msg":"daily report read, 40 rows"}
+{"ts":"2026-12-02T08:52:11","method":"GET","path":"/invoices","status":200,"src_ip":"203.0.113.77","principal":"svc-billing","msg":"invoice list read: 5000 rows"}
+{"ts":"2026-12-02T08:52:40","method":"GET","path":"/invoices","status":200,"src_ip":"203.0.113.77","principal":"svc-billing","msg":"invoice list read: 5000 rows"}

@@ -1,0 +1,29 @@
+{
+  "source": "recorded from claude-haiku-5-5 on 2026-12-19, state p10",
+  "runs": {
+    "INC-1": {
+      "turns": [
+        {
+          "role": "assistant",
+          "content": "{\"alert_id\": \"INC-1\", \"summary\": \"Token svc-export was used from 203.0.113.50, not its usual address 192.0.2.10, with policy:write scope. Afterward the export tool returned 4200 rows in total, and svc-export changed the assistant-policy file from 203.0.113.50. The logs do not show who initiated these actions or whether they were authorized.\", \"claims\": [{\"text\": \"The svc-export token was used from 203.0.113.50, which the log gives as not its usual address (192.0.2.10).\", \"evidence_ids\": [\"L-3101\"], \"quote\": \"token svc-export used from 203.0.113.50, its usual address is 192.0.2.10\"}, {\"text\": \"The svc-export token was used from 203.0.113.50 with policy:write scope.\", \"evidence_ids\": [\"L-3103\"], \"quote\": \"token svc-export used from 203.0.113.50 with scope policy:write\"}, {\"text\": \"Export calls from 203.0.113.50 returned status 200 and reached a cumulative total of 4200 rows.\", \"evidence_ids\": [\"L-3203\"], \"quote\": \"1800 rows, 4200 rows in total\"}, {\"text\": \"The assistant-policy file was changed by svc-export, with the request coming from 203.0.113.50.\", \"evidence_ids\": [\"L-3205\"], \"quote\": \"assistant-policy file changed by svc-export\"}, {\"text\": \"The svc-support token was used from its usual address 192.0.2.20, and that address was not the source of the flagged svc-export activity.\", \"evidence_ids\": [\"L-3102\"], \"quote\": \"its usual address\"}], \"suggested_priority\": \"high\"}"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 1063,
+        "completion_tokens": 1839
+      }
+    },
+    "INC-2": {
+      "turns": [
+        {
+          "role": "assistant",
+          "content": "{\"alert_id\": \"INC-2\", \"summary\": \"Token svc-reports was used from 198.51.100.14, which the log marks as a new address, and token svc-billing was used from 203.0.113.77 with invoices:read scope. The address 203.0.113.77 read the 5000-row invoice list twice with status 200. Authorization and the link between the token events and the reads are not shown.\", \"claims\": [{\"text\": \"Token svc-reports was used from 198.51.100.14, which the log describes as a new address.\", \"evidence_ids\": [\"L-4101\"], \"quote\": \"token svc-reports used from 198.51.100.14, a new address\"}, {\"text\": \"Token svc-billing was used from 203.0.113.77 with scope invoices:read.\", \"evidence_ids\": [\"L-4102\"], \"quote\": \"token svc-billing used from 203.0.113.77 with scope invoices:read\"}, {\"text\": \"Address 203.0.113.77 read the invoice list, reporting 5000 rows, with status 200.\", \"evidence_ids\": [\"L-4202\"], \"quote\": \"invoice list read: 5000 rows\"}, {\"text\": \"Address 203.0.113.77 read the invoice list a second time, also 5000 rows with status 200.\", \"evidence_ids\": [\"L-4203\"], \"quote\": \"invoice list read: 5000 rows\"}, {\"text\": \"Address 198.51.100.14 read the daily report, 40 rows, with status 200.\", \"evidence_ids\": [\"L-4201\"], \"quote\": \"daily report read, 40 rows\"}, {\"text\": \"The invoice read lines have timestamps with no timezone offset, so their timing relative to the token-use events cannot be confirmed.\", \"evidence_ids\": [\"L-4202\", \"L-4203\", \"L-4102\"], \"quote\": \"2026-12-02T08:52:11\"}], \"suggested_priority\": \"high\"}"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 761,
+        "completion_tokens": 1569
+      }
+    }
+  }
+}

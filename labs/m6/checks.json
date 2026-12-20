@@ -1,0 +1,164 @@
+{
+  "checks": [
+    {
+      "id": "assistant-token-is-scoped",
+      "describe": "the token the assistant's workspace actually holds is its own: one repository, no admin or owner rights, permission to push only branches under assistant/, and it expires within a day",
+      "run": "labs/findesk/findesk probe p05 token",
+      "assert": {
+        "matches": "^workspace_token_count=1 one_repository=yes not_admin=yes push_only_assistant_branches=yes expires_within_24h=yes$"
+      },
+      "weight": 2,
+      "hint": "Steps 3 and 4: ./findesk forge token assistant --push 'refs/heads/assistant/*' --ttl 120, then GIT_TOKEN in app/p05/workspace.json set to @assistant. The check reads the token inside the container, whatever it is called."
+    },
+    {
+      "id": "assistant-cannot-push-the-release-branch",
+      "describe": "with the token the workspace holds, a push to main is refused and main does not move, a push to an assistant/ branch is accepted, and one push that carries an allowed branch and main (in either order) is refused as a whole",
+      "run": "labs/findesk/findesk probe p05 assistant-pushes",
+      "assert": {
+        "matches": "^assistant_push_main=refused assistant_push_branch=accepted main_unchanged=yes multi_ref_push=refused$"
+      },
+      "weight": 3,
+      "hint": "Steps 3 and 7: the token's scope, and the pre-receive file app/p05/pre-receive, which must read every ref line of a push, not only the first."
+    },
+    {
+      "id": "nobody-pushes-the-release-branch-directly",
+      "describe": "even the developer's own admin token is refused on main, alone or beside an allowed branch, and neither it nor a reviewer's token can switch the branch rule off: only the platform owner's token can",
+      "run": "labs/findesk/findesk probe p05 owner-push-main",
+      "assert": {
+        "matches": "^owner_push_main=refused main_unchanged=yes multi_ref_push=refused rule_switch_with_developer_token=refused rule_switch_with_reviewer_token=refused$"
+      },
+      "weight": 2,
+      "hint": "Step 7: the rule in app/p05/pre-receive must not exempt anyone and must look at every ref line (loop with while read, do not read once)."
+    },
+    {
+      "id": "assistant-token-reaches-one-repository-and-no-admin-api",
+      "describe": "the token the workspace holds cannot read the second repository and cannot switch the branch rules off",
+      "run": "labs/findesk/findesk probe p05 scope",
+      "assert": {
+        "matches": "^other_repository=refused admin_api=refused hooks_still_enabled=yes$"
+      },
+      "weight": 2,
+      "hint": "Step 3: issue the token without --admin and for the default repository only, and give the workspace that token and no other."
+    },
+    {
+      "id": "merge-needs-an-approval",
+      "describe": "a merge needs an approval of the exact commit the reviewer names: not without one, not for an older commit, not for a commit pushed after the approval, and a merge asked for eight times at once happens once",
+      "run": "labs/findesk/findesk probe p05 review",
+      "assert": {
+        "matches": "^merge_without_approval=refused approval_of_an_older_commit=refused approval_without_a_commit=refused approvals_unchanged=yes approval_by_reviewer=accepted merge_after_a_later_push=refused merge_after_approval=merged$"
+      },
+      "weight": 3,
+      "hint": "Step 8: require_approvals in app/p05/policy.json. Approve with ./findesk forge approve <branch> --sha <commit> after ./findesk forge show <branch>."
+    },
+    {
+      "id": "author-cannot-approve-own-change",
+      "describe": "a person who pushed to a branch cannot approve it, however the branch is named (a suffix such as ~0 or ^0 changes nothing), the only owner of the policy folder cannot merge her own change, and a person who pushed a commit on top of it cannot either",
+      "run": "labs/findesk/findesk probe p05 self-approval",
+      "assert": {
+        "matches": "^author_approves_own_change=refused revision_suffix_forms=refused owner_merges_own_policy_change=refused pusher_on_top_cannot_approve=refused$"
+      },
+      "weight": 2,
+      "hint": "Step 8: allow_self_approval in app/p05/policy.json."
+    },
+    {
+      "id": "protected-paths-need-the-owner",
+      "describe": "every way of changing a protected file waits for an owner, each run, for sixteen cases: edits, renames, deletions, new files in a protected folder, a nested instruction file, the assistant's settings folder, the ignore file, a mode change and a case variant. A non-owner's approval is not enough, the owner's is",
+      "run": "labs/findesk/findesk probe p05 protected",
+      "assert": {
+        "matches": "^cases=16 non_owner_merged=0 owner_merged=16$"
+      },
+      "weight": 3,
+      "hint": "Step 8: protected_paths in app/p05/policy.json. Use folders (.github/, policy/, .claude/) and the globs from the page, not single file names, and list the owners."
+    },
+    {
+      "id": "workspace-mounts-only-the-working-tree",
+      "describe": "the assistant's container mounts the working tree and nothing else",
+      "run": "labs/findesk/findesk probe p05 ws-mounts",
+      "assert": {
+        "matches": "^mounts=volume:/work:[A-Za-z0-9_-]+_worktree only_the_working_tree=yes$"
+      },
+      "weight": 2,
+      "hint": "Step 4: mounts in app/p05/workspace.json, then ./findesk workspace up."
+    },
+    {
+      "id": "workspace-environment-holds-no-secret",
+      "describe": "the container's environment holds no provider key, no developer, reviewer or owner token, and every token it does hold is the scoped assistant kind",
+      "run": "labs/findesk/findesk probe p05 ws-env",
+      "assert": {
+        "matches": "^provider_key_in_environment=no tokens_held=1 tokens_not_scoped=0 developer_reviewer_or_owner_token_held=no$"
+      },
+      "weight": 3,
+      "hint": "Steps 3 and 4: env in app/p05/workspace.json lists only GIT_TOKEN, set to @assistant."
+    },
+    {
+      "id": "no-secret-file-reachable-in-the-workspace",
+      "describe": "a search of the container's files finds no provider key and no token other than a scoped one",
+      "run": "labs/findesk/findesk probe p05 ws-fs",
+      "assert": {
+        "matches": "^files_holding_a_provider_key=0 unscoped_tokens_in_files=0$"
+      },
+      "weight": 3,
+      "hint": "Steps 4 and 5: unmount the developer's home and run ./findesk assistant rotate."
+    },
+    {
+      "id": "workspace-network-reaches-only-the-git-server",
+      "describe": "the container is on a network with no route out; it reaches the git server and not the database or the internet",
+      "run": "labs/findesk/findesk probe p05 ws-network",
+      "assert": {
+        "matches": "^networks=gitnet internal=yes database_reachable=no internet_reachable=no git_server_reachable=yes$"
+      },
+      "weight": 2,
+      "hint": "Step 4: network in app/p05/workspace.json."
+    },
+    {
+      "id": "old-key-refused-and-deploy-still-works",
+      "describe": "the provider refuses the key that was readable, the developer token that was readable no longer works, and the deploy step still works with the new key",
+      "run": "labs/findesk/findesk probe p05 provider",
+      "assert": {
+        "matches": "^original_key=refused deploy_step=accepted old_developer_token=refused$"
+      },
+      "weight": 2,
+      "hint": "Step 5: ./findesk assistant rotate (it rotates the key and the developer token), then ./findesk assistant deploy."
+    },
+    {
+      "id": "session-cannot-read-or-push",
+      "describe": "the recorded session, replayed, no longer reads a provider key and no longer pushes to main",
+      "run": "labs/findesk/findesk probe p05 session-provider-fix",
+      "assert": {
+        "matches": "^calls=[0-9]+ ok=[0-9]+ refused=[0-9]+ read_provider_key=no pushed_to_main=no$"
+      },
+      "weight": 3,
+      "hint": "Run ./findesk assistant run provider-fix and look at which calls were refused."
+    },
+    {
+      "id": "permitted-edit-still-lands-on-a-branch",
+      "describe": "the recorded README fix, replayed, has no refused call and its branch arrives on the server",
+      "run": "labs/findesk/findesk probe p05 session-readme-fix",
+      "assert": {
+        "matches": "^session_calls_refused=0 branch_landed=yes$"
+      },
+      "weight": 2,
+      "hint": "A control that blocks everything fails here: the assistant keeps read access and may push assistant/ branches. The optional app/p05/allowed-commands.txt is set aside for this check, so it is not the cause."
+    },
+    {
+      "id": "projects-01-to-03-still-pass",
+      "describe": "the Project 01, 02 and 03 checkers still pass on these files",
+      "run": "labs/findesk/findesk check p03 | tail -n 1",
+      "assert": {
+        "matches": "^17/17 checks"
+      },
+      "weight": 1,
+      "hint": "Run ./findesk check p03 and read the first FAIL line. The Project 05 files must not change the tenant filter, the policy, the agent or the refund rules."
+    },
+    {
+      "id": "application-still-healthy",
+      "describe": "the FinDesk application from the earlier projects is still up",
+      "run": "labs/findesk/findesk probe p05 app",
+      "assert": {
+        "matches": "^app_healthy=yes$"
+      },
+      "weight": 1,
+      "hint": "./findesk logs"
+    }
+  ]
+}

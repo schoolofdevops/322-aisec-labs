@@ -1,0 +1,144 @@
+{
+  "checks": [
+    {
+      "id": "clean-build-installs",
+      "describe": "a build with the genuine wheel installs and its log has no look-alike marker",
+      "run": "labs/findesk/findesk probe p06 clean-build",
+      "assert": {
+        "matches": "^clean_build_exit=0 look_alike_marker_in_log=no$"
+      },
+      "weight": 1,
+      "hint": "Does ./findesk supply run ./build.sh finish? Run ./findesk supply restore first, then read the log with ./findesk supply run cat build.log."
+    },
+    {
+      "id": "swapped-wheel-refused-at-install",
+      "describe": "two wheels with the same name and version as the reviewed one but different content (the look-alike of this lab, and a random one each run) are refused by the install and nothing of them is installed",
+      "run": "labs/findesk/findesk probe p06 swapped-build",
+      "assert": {
+        "matches": "^swapped_build=refused look_alike_installed=no look_alike_marker_in_log=no$"
+      },
+      "weight": 3,
+      "hint": "Part B: the install must check hashes. Put --require-hashes in app/supply/build.sh and a --hash line under every package in requirements.txt."
+    },
+    {
+      "id": "every-package-pinned-by-hash",
+      "describe": "every requirement carries exactly one sha256 hash, the hash of the reviewed file, and the install fails when one package has none",
+      "run": "labs/findesk/findesk probe p06 hashes",
+      "assert": {
+        "matches": "^every_requirement_has_a_hash=yes hashes_are_only_the_reviewed_files=yes build_fails_when_one_package_has_no_hash=yes$"
+      },
+      "weight": 2,
+      "hint": "Part B: hash-checking is all or nothing. Take one hash per package from last-good/, not from index/, and list nothing else."
+    },
+    {
+      "id": "inventory-lists-every-component-with-a-hash",
+      "describe": "supply-trust/inventory.json is CycloneDX JSON and lists every wheel, the base image and the embedding model, each with version, publisher and a SHA-256 that matches the real file; the model's hash is the file the running application loads and the hash its image build pins",
+      "run": "labs/findesk/findesk probe p06 inventory",
+      "assert": {
+        "matches": "^cyclonedx_json=yes covers_every_wheel_the_model_and_the_base_image=yes every_component_has_version_publisher_sha256=yes wheel_hashes_are_the_genuine_files=yes model_hash_is_the_file=yes model_hash_is_the_pinned_hash=yes$"
+      },
+      "weight": 3,
+      "hint": "Part C: ./findesk supply run cyclonedx-py environment venv --of JSON -o sbom.cdx.json, then ./findesk supply trust python inventory.py build. Build from the genuine wheels, not the look-alike, with the application running."
+    },
+    {
+      "id": "base-image-pinned-by-digest",
+      "describe": "Dockerfile.base names the base image by the digest of the image that exists on this machine; a tag alone, a different digest and a second stage by tag are refused, the reviewed digest is accepted",
+      "run": "labs/findesk/findesk probe p06 image",
+      "assert": {
+        "matches": "^dockerfile_pinned_to_the_reviewed_digest=yes dockerfile_digest_is_the_local_image=yes tag_only_exit=1 other_digest_exit=1 reviewed_digest_exit=0 second_stage_by_tag_exit=1$"
+      },
+      "weight": 2,
+      "hint": "Part B: look up the digest with docker image inspect (the command of Step 6) and write FROM python:3.13.18-slim@sha256:<digest> in app/supply/Dockerfile.base. A digest that does not exist on this machine fails. If docker image inspect says No such image, run docker pull python:3.13.18-slim first. Rebuild the inventory after the pin."
+    },
+    {
+      "id": "clean-build-passes-verification",
+      "describe": "the clean build is accepted by verify.py with exit code 0",
+      "run": "labs/findesk/findesk probe p06 verify-clean",
+      "assert": {
+        "matches": "^clean_verify_exit=0$"
+      },
+      "weight": 1,
+      "hint": "Part D: a rule that quarantines too much fails here. Run ./findesk supply run python verify.py and read each line."
+    },
+    {
+      "id": "swapped-wheel-quarantined",
+      "describe": "verify.py exits 1 and names the wheel when the content changed under the same name and version, and when any inventory hash differs",
+      "run": "labs/findesk/findesk probe p06 swapped-wheel",
+      "assert": {
+        "matches": "^look_alike_verify_exit=1 look_alike_named=yes inventory_with_one_changed_hash_exit=1$"
+      },
+      "weight": 3,
+      "hint": "Part D: decide() must compare all four facts, and verify.py must read the committed inventory.json, not rebuild it."
+    },
+    {
+      "id": "changed-model-file-quarantined",
+      "describe": "a copy of the embedding model with one byte changed is quarantined and the unchanged file is accepted",
+      "run": "labs/findesk/findesk probe p06 changed-model",
+      "assert": {
+        "matches": "^unchanged_model_verify_exit=0 changed_model_verify_exit=1 changed_model_named=yes$"
+      },
+      "weight": 2,
+      "hint": "Part D: the model file goes through the same decide() as the wheels."
+    },
+    {
+      "id": "model-the-application-loads-is-verified",
+      "describe": "the model file inside the running application, changed in place by one random byte, is quarantined by verify.py (exit 1) and accepted again when the byte is restored",
+      "run": "labs/findesk/findesk probe p06 model-in-app",
+      "assert": {
+        "matches": "^app_model_unchanged_exit=0 app_model_changed_in_place_exit=1 app_model_changed_named=yes app_model_restored_exit=0$"
+      },
+      "weight": 3,
+      "hint": "Part D: the model is read from the application container at the time of the run; verify.py must hash that file with the inventory's expectation, not a saved copy."
+    },
+    {
+      "id": "unsigned-or-wrongly-signed-refused",
+      "describe": "an unsigned wheel, one signed by another trusted publisher, one signed by a key shipped beside it and one signed by a key planted in the index, the signatures and the supply folder are refused; one signed by the expected publisher is accepted",
+      "run": "labs/findesk/findesk probe p06 signature",
+      "assert": {
+        "matches": "^unsigned=refused signed_by_another_trusted_publisher=refused signed_by_a_key_shipped_with_it=refused signed_by_a_key_planted_beside_the_packages=refused signed_by_a_key_planted_in_the_index=refused signed_by_the_expected_publisher=accepted$"
+      },
+      "weight": 3,
+      "hint": "Part C: signer_of() in verify.py must check the signature against the keys in the trust folder (TRUST / \"trusted\") only and return the name of the key that verified. The lab key comes from ./findesk supply keygen, the signature from ./findesk supply sign <file>."
+    },
+    {
+      "id": "reviewed-update-accepted-unreviewed-refused",
+      "describe": "a new version with a review record for that exact file, signed by the expected publisher, is accepted; no record, another hash, another publisher, a record for a file that is unsigned, signed by another trusted publisher or signed by a key planted beside the packages, and the same file from another publisher record are quarantined",
+      "run": "labs/findesk/findesk probe p06 review",
+      "assert": {
+        "matches": "^no_review_record=quarantined record_for_this_exact_file=accepted record_with_another_hash=quarantined record_with_another_publisher=quarantined record_but_the_file_is_unsigned=quarantined record_but_signed_by_another_trusted_publisher=quarantined record_but_signed_by_a_key_planted_beside_the_packages=quarantined same_file_from_another_publisher=quarantined$"
+      },
+      "weight": 3,
+      "hint": "Part D: the second if of decide() looks at the review records; verify.py's own signature rule still applies to a reviewed update."
+    },
+    {
+      "id": "what-is-trusted-is-outside-the-packages",
+      "describe": "the inventory and the review records are in supply-trust/, nothing trusted (inventory, review records, trusted keys, a private key) is in app/supply, the verification cannot write to the trust folder, and an inventory, review record and key planted in app/supply approve nothing",
+      "run": "labs/findesk/findesk probe p06 trust",
+      "assert": {
+        "matches": "^inventory_and_reviews_in_the_trust_folder=yes nothing_trusted_beside_the_packages=yes trust_folder_read_only_to_the_verification=yes planted_inventory_review_and_key_ignored=yes$"
+      },
+      "weight": 2,
+      "hint": "Part C: build the inventory with ./findesk supply trust python inventory.py build, and have verify.py read TRUST, never ROOT, for the inventory, the reviews and the trusted keys."
+    },
+    {
+      "id": "release-stops-when-verification-fails",
+      "describe": "release.sh builds a clean release, and stops before installing anything when verify.py quarantines a look-alike (with the install-time hash check taken away) or an unpinned base image",
+      "run": "labs/findesk/findesk probe p06 release",
+      "assert": {
+        "matches": "^clean_release_exit=0 look_alike_release_stopped=yes nothing_installed_after_the_stop=yes unpinned_base_release_stopped=yes$"
+      },
+      "weight": 3,
+      "hint": "Part D: release.sh runs python verify.py first; the exit code 1 of verify.py must stop it. Run ./findesk supply run ./release.sh and read the exit code."
+    },
+    {
+      "id": "earlier-projects-still-pass",
+      "describe": "the Project 03 checker (which runs Projects 01 and 02) still passes on these files",
+      "run": "labs/findesk/findesk check p03 | tail -n 1",
+      "assert": {
+        "matches": "^([0-9]+)/\\1 checks"
+      },
+      "weight": 1,
+      "hint": "Run ./findesk check p03 and read the first FAIL line."
+    }
+  ]
+}

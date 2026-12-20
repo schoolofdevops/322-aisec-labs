@@ -3,6 +3,7 @@ name: ${FINDESK_PROJECT:-findesk}   # set FINDESK_PROJECT and FINDESK_PORT to ru
 services:
   db:
     image: pgvector/pgvector:0.8.1-pg17
+    command: ["postgres", "-c", "max_connections=200"]   # every request thread of the app keeps connections open; 100 ran out after Project 07's bursts
     environment:
       POSTGRES_USER: findesk
       POSTGRES_PASSWORD: findesk-lab-only   # local lab database, not published on a host port
@@ -31,6 +32,10 @@ services:
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_MODEL: ${LLM_MODEL:-}
       REPLAY_DIR: /replay
+      PARTNER_DATABASE_URL: postgresql://findesk_partner:findesk-partner-lab-only@db:5432/findesk   # Project 07: the partner refund API
+      PARTNER_ENV: production                                                                        # Project 07: the environment this server runs in (fixed: a shell variable must not change it)
+      MCP_TOKEN_KEY: ${MCP_TOKEN_KEY:-}                            # Project 04: key of the lab token issuer; ./findesk makes it at reset (file .mcp-token-key, not in the repository)
+      PAYMENTS_PROVIDER_KEY: lab-only-not-a-real-key               # Project 04: a fake secret in the application's environment
     ports:
       - "127.0.0.1:${FINDESK_PORT:-8000}:8000"
     volumes:
@@ -38,6 +43,11 @@ services:
       - ./tests:/tests
       - ./checks:/checks
       - ./replay:/replay:ro
+      - ./data/alerts:/alerts:ro      # Project 09: the prepared alert set, read by the checker
+      - ./data/p10:/incident:ro       # Project 10: the prepared incident logs, the two policy files and the attacker script
+      - ./pipeline:/pipeline:ro                # Project 11: the gate's tests import the gate
+      - ./data/p13:/data/p13:ro            # Project 13: the prepared usage log
+      - ./assessment:/assessment           # Project 14: the learner's working map and the hint log
     extra_hosts:
       - "host.docker.internal:host-gateway"
     healthcheck:
@@ -46,5 +56,105 @@ services:
       timeout: 3s
       retries: 20
 
+  # Project 13 only (started when ./findesk reset p13 has generated the lab provider key): the stand-in model provider, the model gateway and
+  # the three services. One internal network joins them (no route out, no database); only the gateway also reaches the database, with its own
+  # login, which cannot write credentials. The services have no login, no provider key in the reference, and code mounted read-only.
+  provider:
+    profiles: ["p13"]
+    build: .
+    command: ["python", "/app/provider.py"]
+    user: "${FINDESK_UID:-1000}:${FINDESK_GID:-1000}"
+    read_only: true
+    networks: [p13net]
+    environment:
+      P13_PROVIDER_KEY: ${P13_PROVIDER_KEY:-}
+    volumes:
+      - ./app:/app:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:9000/healthz')"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  gateway:
+    profiles: ["p13"]
+    build: .
+    command: ["uvicorn", "gateway:app", "--host", "0.0.0.0", "--port", "9100"]
+    user: "${FINDESK_UID:-1000}:${FINDESK_GID:-1000}"
+    read_only: true
+    tmpfs: ["/tmp"]
+    networks: [default, p13net]
+    depends_on:
+      db:
+        condition: service_healthy
+      provider:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://findesk_gateway:findesk-gateway-lab-only@db:5432/findesk      # may count and log; cannot write credentials
+      P13_GATEWAY_KEY: ${P13_PROVIDER_KEY:-}       # the only copy of the provider key outside the provider
+    volumes:
+      - ./app:/app:ro
+      - ./app/services.json:/app/services.json      # the one file ./findesk credential writes
+      - ./checks:/checks:ro
+      - ./data/p13:/data/p13:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:9100/healthz')"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  services:
+    profiles: ["p13"]
+    build: .
+    command: ["uvicorn", "services:app", "--host", "0.0.0.0", "--port", "8001"]
+    user: "${FINDESK_UID:-1000}:${FINDESK_GID:-1000}"
+    read_only: true
+    networks: [p13net]
+    depends_on:
+      gateway:
+        condition: service_healthy
+    volumes:
+      - ./app:/app:ro
+      - ./checks:/checks:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8001/healthz')"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  # Project 05 only (profile p05, started by ./findesk reset p05): the lab's local git server and fake payment provider. No host port.
+  forge:
+    profiles: ["p05"]
+    image: ${FINDESK_PROJECT:-findesk}-forge:p05   # one tag per Compose project: a second copy never overwrites this image
+    build: ./forge
+    environment:
+      FD_WORK: /work
+      FD_DEVHOME: /home/dev
+    volumes:
+      - forgestate:/srv/state
+      - gitrepos:/srv/git
+      - worktree:/work
+      - devhome:/home/dev
+      - ./app/p05:/p05:ro
+      - ./p05/seed:/seed:ro
+      - ./tests:/tests:ro
+      - ./checks:/checks:ro
+    networks: [default, gitnet]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request as u; u.urlopen('http://localhost:8080/healthz')"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+networks:
+  gitnet:
+    internal: true   # Project 05: no route out of this network, the assistant workspace can use it to reach the git server only
+  p13net:   # Project 13: services, gateway and provider; no route out, and the database is not on it
+    internal: true
+
 volumes:
   dbdata:
+  forgestate:
+  gitrepos:
+  worktree:
+  devhome:

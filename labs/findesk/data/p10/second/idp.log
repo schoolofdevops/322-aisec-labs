@@ -1,0 +1,2 @@
+{"ts":"2026-12-02T14:05:10+05:30","event":"token.used","principal":"svc-reports","src_ip":"198.51.100.14","msg":"token svc-reports used from 198.51.100.14, a new address"}
+{"ts":"2026-12-02T14:21:40+05:30","event":"token.used","principal":"svc-billing","src_ip":"203.0.113.77","msg":"token svc-billing used from 203.0.113.77 with scope invoices:read"}

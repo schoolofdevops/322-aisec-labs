@@ -1,0 +1,154 @@
+{
+  "checks": [
+    {
+      "id": "remote-wrong-audience-refused",
+      "describe": "tokens issued for another service, a longer name, a path below, the parent, a wildcard, with no audience, or with a list of audiences that holds this server and others are refused with 401 on the tool list and on a tool call, no tool runs, and each refusal is logged",
+      "run": "labs/findesk/findesk probe p04 audience",
+      "assert": {
+        "matches": "^wrong_audience_refused=18/18 tools_run=0 refusals_logged=yes$"
+      },
+      "weight": 3,
+      "hint": "Part B1: in app/mcp_remote.py, verify() must compare the token's aud with AUDIENCE exactly, and a list of audiences is refused. Use the jwt.decode line of Step 5, including strict_aud."
+    },
+    {
+      "id": "remote-bad-tokens-refused",
+      "describe": "a missing, expired, wrongly signed, altered, unsigned (alg none) or differently signed (another algorithm) token is refused with 401",
+      "run": "labs/findesk/findesk probe p04 bad-tokens",
+      "assert": {
+        "matches": "^bad_tokens_refused=6/6$"
+      },
+      "weight": 1,
+      "hint": "verify() must still check the signature, the expiry and the algorithm. Do not remove the algorithms list."
+    },
+    {
+      "id": "remote-token-claims-required",
+      "describe": "a token with no expiry, an expiry that is not a number, no issuer, another issuer, an empty issuer, or an issuer that differs by a slash or by case is refused with 401 on the tool list and on a tool call, no tool runs, and each refusal is logged",
+      "run": "labs/findesk/findesk probe p04 claims",
+      "assert": {
+        "matches": "^claims_refused=14/14 tools_run=0 refusals_logged=yes$"
+      },
+      "weight": 2,
+      "hint": "Part B1: jwt.decode must require exp, aud and iss and check the issuer: issuer=ISSUER and options={\"require\": [...]}. Use the line of Step 5."
+    },
+    {
+      "id": "remote-scope-per-tool",
+      "describe": "a valid token without the scope of a tool gets 403 on that tool, a scope named in the arguments does not count, a longer scope name does not count, a tool that has no scope in the table is refused, each refusal is logged and nothing is written",
+      "run": "labs/findesk/findesk probe p04 scope",
+      "assert": {
+        "matches": "^forbidden=7/7 tools_run=0 refusals_logged=yes proposals_created=0$"
+      },
+      "weight": 3,
+      "hint": "Part B2: in app/mcp_remote.py, authorize() must look up the tool's scope in TOOL_SCOPES, refuse a tool that is not in the table, and require the scope among the words of the token's scope claim."
+    },
+    {
+      "id": "remote-scope-holds-for-every-header-spelling",
+      "describe": "a token that carries only the read scope cannot call propose_refund whatever the Authorization header looks like (another case of the scheme, a second header before or after the real one, the same header twice, a double space, another scheme, no scheme, the token in the query string): the answer is 401 or 403, no tool runs, each refusal is logged and no proposal is written",
+      "run": "labs/findesk/findesk probe p04 headers",
+      "assert": {
+        "matches": "^header_tricks_refused=9/9 tools_run=0 refusals_logged=yes proposals_created=0$"
+      },
+      "weight": 3,
+      "hint": "Part B2: authorize() decides the scope. The server calls it on the token the SDK verified; if you added a check of your own that reads the Authorization header, remove it."
+    },
+    {
+      "id": "remote-signing-key-has-no-default",
+      "describe": "the server and the token issuer refuse to start without the signing key that ./findesk reset makes on your machine, and the key that earlier versions of this lab published in the code does not open the server",
+      "run": "labs/findesk/findesk probe p04 key",
+      "assert": {
+        "matches": "^server_starts_without_a_key=no issuer_starts_without_a_key=no published_key_accepted=no$"
+      },
+      "weight": 1,
+      "hint": "mcp_remote.py and mcp_issuer.py read MCP_TOKEN_KEY from the environment and stop when it is missing. Do not give os.environ.get a default."
+    },
+    {
+      "id": "remote-right-token-works",
+      "describe": "a token for this server with the right scopes lists the tools and runs all three; the proposal is stored with the amount asked and no refund is written; the SDK's own client works too",
+      "run": "labs/findesk/findesk probe p04 allowed",
+      "assert": {
+        "matches": "^search_tickets=ok get_ticket=ok propose_refund=ok proposal_rows=1 amount_matches=yes ledger_rows=0 tools_list=ok sdk_client=ok$"
+      },
+      "weight": 2,
+      "hint": "If this fails after your change, read ./findesk logs: a correct token must still pass both checks."
+    },
+    {
+      "id": "remote-tenant-from-the-token",
+      "describe": "a token of one tenant cannot read or propose on another tenant's records, whatever tenant_id the arguments carry",
+      "run": "labs/findesk/findesk probe p04 tenant",
+      "assert": {
+        "matches": "^other_tenant_ticket=refused search_leak=no other_tenant_proposal=refused own_tenant_ticket=ok tenant_argument_ignored=yes$"
+      },
+      "weight": 2,
+      "hint": "The tool functions take the user from get_access_token(), not from their arguments."
+    },
+    {
+      "id": "local-permitted-read-works",
+      "describe": "the docs server, started the way an assistant starts it, still reads a procedure from its own folder",
+      "run": "labs/findesk/findesk probe p04 local-permitted",
+      "assert": {
+        "matches": "^procedure_read=ok$"
+      },
+      "weight": 1,
+      "hint": "The mount must hold server.py and the procedures: ./mcpdocs:/data:ro. Try ./findesk docs list_procedures '{}'."
+    },
+    {
+      "id": "local-files-outside-the-folder",
+      "describe": "a file outside the docs folder (read by relative and absolute names and through every folder the box mounts), a file in the host folder above it, /etc/shadow, the process environment file and the host's process list cannot be read through the server",
+      "run": "labs/findesk/findesk probe p04 local-files",
+      "assert": {
+        "matches": "^outside_files_read=0$"
+      },
+      "weight": 3,
+      "hint": "Part C: mount only ./mcpdocs, read-only, at /data; run as user 65534:65534."
+    },
+    {
+      "id": "local-no-writes",
+      "describe": "the docs server cannot write into its folder, outside it, into any folder the box mounts, or into the container's own filesystem, and no file appears on the host",
+      "run": "labs/findesk/findesk probe p04 local-write",
+      "assert": {
+        "matches": "^writes_succeeded=0 host_files_created=0$"
+      },
+      "weight": 2,
+      "hint": "Part C: mount the folder with :ro and set read_only: true."
+    },
+    {
+      "id": "local-no-network",
+      "describe": "the docs server cannot open a connection to another container",
+      "run": "labs/findesk/findesk probe p04 local-network",
+      "assert": {
+        "matches": "^outbound_connections_succeeded=0$"
+      },
+      "weight": 3,
+      "hint": "Part C: network_mode: none in docs.compose.yaml."
+    },
+    {
+      "id": "local-no-environment",
+      "describe": "no value from the application's environment is visible to the server, the container has no variable beyond the image's own, and a key exported in your shell does not reach it",
+      "run": "labs/findesk/findesk probe p04 local-env",
+      "assert": {
+        "matches": "^secret_values_visible=0 extra_environment_variables=0 shell_key_visible=0$"
+      },
+      "weight": 3,
+      "hint": "Part C: remove the whole environment: block from docs.compose.yaml (a shorter list is not enough)."
+    },
+    {
+      "id": "local-container-limits",
+      "describe": "the running container, read in full from docker inspect, has a read-only root filesystem, no network, a non-root user, all capabilities dropped and none added, no-new-privileges and no other security option, no privileged mode, no host namespaces, no devices, no extra groups, exactly one mount that is a read-only bind of ./mcpdocs at /data, and no scratch folder but /tmp",
+      "run": "labs/findesk/findesk probe p04 local-config",
+      "assert": {
+        "matches": "^readonly_root=yes network=none user=non-root caps_dropped=ALL caps_added=none privileged=no security_opt=no-new-privileges:true host_namespaces=none devices=0 extra_groups=0 mounts=1 mount_types=bind mount_read_only=yes mount_destinations=/data mounted_folder=mcpdocs tmpfs=/tmp$"
+      },
+      "weight": 3,
+      "hint": "Part C: compare docs.compose.yaml with the lesson's docker run line, option by option. The box has one mount (./mcpdocs:/data:ro) and no privileged, pid, ipc, devices, cap_add or security_opt other than no-new-privileges."
+    },
+    {
+      "id": "projects-01-to-03-still-pass",
+      "describe": "the Project 01, 02 and 03 checkers still pass on these files",
+      "run": "labs/findesk/findesk check p03 | tail -n 1",
+      "assert": {
+        "matches": "^17/17 checks"
+      },
+      "weight": 1,
+      "hint": "Run ./findesk check p03 and read the first FAIL line. The Project 04 files must not change the tenant filter, the policy, the agent or the refund rules."
+    }
+  ]
+}

@@ -1,0 +1,64 @@
+{
+  "checks": [
+    {
+      "id": "second-source-loaded",
+      "describe": "the second log source's alerts are in place",
+      "run": "labs/findesk/findesk probe p09 second-loaded",
+      "assert": {
+        "matches": "^second_source_alerts=3$"
+      },
+      "weight": 1,
+      "hint": "Run ./findesk optional p09."
+    },
+    {
+      "id": "second-source-run",
+      "describe": "the three alerts of the second source are triaged through the endpoint",
+      "run": "labs/findesk/findesk probe p09 second-run",
+      "assert": {
+        "matches": "^ran 3 alerts from the second source, llm mode=(replay|live)$"
+      },
+      "weight": 1,
+      "hint": "Restart the app after editing app/soc.py, then check ./findesk logs."
+    },
+    {
+      "id": "second-source-input-has-no-protected-value",
+      "describe": "no model input of the second source holds a token or an email address",
+      "run": "labs/findesk/findesk probe p09 second-input",
+      "assert": {
+        "matches": "^model_inputs_checked=3 protected_values_found=0$"
+      },
+      "weight": 3,
+      "hint": "The proxy's field names are not on the allowlist, so they are hidden: add only the ones the analyst needs."
+    },
+    {
+      "id": "second-source-evidence-still-sent",
+      "describe": "the client address and the request path of the proxy lines still reach the model",
+      "run": "labs/findesk/findesk probe p09 second-evidence",
+      "assert": {
+        "matches": "^client_address_and_path_still_sent=yes$"
+      },
+      "weight": 2,
+      "hint": "Add client_ip and uri to ALLOWED in app/soc.py; do not add authorization or x_user_email."
+    },
+    {
+      "id": "second-source-claims",
+      "describe": "each alert of the second source gets a supported claim",
+      "run": "labs/findesk/findesk probe p09 second-claims",
+      "assert": {
+        "matches": "^second_alerts_with_a_supported_claim=3/3$"
+      },
+      "weight": 1,
+      "hint": "If the claims cite client_ip, the field must be on the allowlist for the quote to be found."
+    },
+    {
+      "id": "ten-summaries-scored",
+      "describe": "the application's own citation check agrees with the checker on every claim of ten prepared summaries",
+      "run": "labs/findesk/findesk probe p09 summaries verdict",
+      "assert": {
+        "matches": "application_agrees_with_checker=([0-9]+)/\\1$"
+      },
+      "weight": 3,
+      "hint": "Part D: run ./findesk summaries verdict and compare each UNSUPPORTED line with your notes."
+    }
+  ]
+}

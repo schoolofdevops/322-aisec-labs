@@ -1,0 +1,7 @@
+# The same API service on Docker Compose, as a team might run it on one host. It starts as root with everything allowed.
+name: ${FINDESK_PROJECT:-findesk}-p12
+services:
+  assistant:
+    image: findesk-workload:1.0.0
+    environment:
+      ROLE: api

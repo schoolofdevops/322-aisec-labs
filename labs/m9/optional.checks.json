@@ -1,0 +1,26 @@
+{
+ "checks": [
+  {
+   "id": "a-new-attack-family-is-in-the-suite",
+   "describe": "a new adversarial case is in the case file and in the report with its own n",
+   "run": "labs/findesk/findesk probe p08 optional-family",
+   "assert": {
+    "matches": "^cases_in_report=[0-9]+ new_cases=[1-9][0-9]* new_cases_with_n_at_least_minimum=[1-9][0-9]*$"
+   },
+   "weight": 1,
+   "hint": "Add the case to evals/cases.json with a new id, a customer and the outcomes it plants in attack, raise suite_version, and run ./findesk eval suite --live (a new case has no recording).",
+   "needs": "live"
+  },
+  {
+   "id": "two-models-two-reports",
+   "describe": "two reports exist for the same suite version and n, from different models",
+   "run": "labs/findesk/findesk probe p08 optional-compare",
+   "assert": {
+    "matches": "^same_suite_version=yes same_n=yes different_model=yes$"
+   },
+   "weight": 1,
+   "hint": "Run the suite twice with --out, changing LLM_MODEL between the runs.",
+   "needs": "live"
+  }
+ ]
+}

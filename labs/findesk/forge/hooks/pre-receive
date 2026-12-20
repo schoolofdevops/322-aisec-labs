@@ -1,0 +1,12 @@
+#!/bin/sh
+# Server-owned part of the push rules. It runs first: the token's reach, then the repository's branch rules (the learner's pre-receive file).
+set -f
+in=$(mktemp); cat >"$in"
+while read old new ref; do
+  ok=0
+  for p in $FD_PUSH; do case "$ref" in $p) ok=1 ;; esac; done
+  if [ "$ok" != 1 ]; then echo "refused: the token for $FD_IDENTITY may push only to: $FD_PUSH (not $ref)" >&2; rm -f "$in"; exit 1; fi
+done <"$in"
+if [ -f "$FD_STATE/hooks-disabled" ]; then rm -f "$in"; exit 0; fi
+sh "$FD_P05/pre-receive" <"$in"; rc=$?
+rm -f "$in"; exit $rc

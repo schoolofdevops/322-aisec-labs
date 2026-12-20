@@ -1,0 +1,16 @@
+version: 1
+block:
+  secrets: any
+  code: [high, critical]
+  dependencies: [critical, high-with-fix]
+  image: [critical]
+  ai_policy: any-failure
+report:
+  code: [medium, low]
+on_scanner_error: block
+model_evaluation:
+  runs: 20
+  threshold: 0.90
+  baseline: 0.95
+  max_drop: 0.10
+exceptions: []

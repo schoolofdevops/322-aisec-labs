@@ -1,0 +1,34 @@
+{
+ "checks": [
+  {
+   "id": "rate-limit-stops-a-burst",
+   "describe": "a burst of 400 requests from one key gets 429s, and what got through is still within the payment",
+   "run": "labs/findesk/findesk probe p07 rate",
+   "assert": {
+    "matches": "^burst_got_429=yes burst_rows_equal_successes=yes burst_total_within_payment=yes "
+   },
+   "weight": 2,
+   "hint": "Optional section on the rate limit: replace the block of step 4 in app/partner.py (rate_check)."
+  },
+  {
+   "id": "the-limit-never-fired-for-a-slow-caller",
+   "describe": "15 refunds under the rate limit got no 429, and the payment limit still stopped the total at the payment",
+   "run": "labs/findesk/findesk probe p07 rate",
+   "assert": {
+    "matches": "under_the_limit_429s=0 under_the_limit_409s=5 under_the_limit_total=100000$"
+   },
+   "weight": 2,
+   "hint": "The rate limit counts requests, not money. The payment limit in step 3 is what stops the total."
+  },
+  {
+   "id": "key-limit-holds-under-parallel-requests",
+   "describe": "a key limited to 20 percent of a payment never passes 20 percent under 24 parallel requests, reaches it exactly, and another key is not limited",
+   "run": "labs/findesk/findesk probe p07 key-limit",
+   "assert": {
+    "matches": "^requests=24 total_within_20_percent=yes exact_remaining_of_20_percent=200 one_more_refused=yes other_key_may_refund_half=yes$"
+   },
+   "weight": 3,
+   "hint": "Optional section on the changed scenario: put the key's limit_pct in the WHERE of the same UPDATE, and select limit_pct in step 1."
+  }
+ ]
+}

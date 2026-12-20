@@ -1,0 +1,7 @@
+{
+  "network": "gitnet",
+  "mounts": ["worktree:/work"],
+  "env": {
+    "GIT_TOKEN": "@assistant"
+  }
+}
