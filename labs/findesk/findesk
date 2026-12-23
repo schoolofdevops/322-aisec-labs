@@ -222,6 +222,7 @@ put_files() {
     p05-*) rm -f "$HERE/app/p05/allowed-commands.txt" "$HERE/app/p05/gitleaks.toml" ;;      # the learner writes these in Project 05 (the allowed-command list is optional)
     p11-start) rm -f "$HERE/pipeline/release-policy.yaml" "$HERE/pipeline/state/releases.jsonl" "$HERE/pipeline/stages-scanners.sh" "$HERE/pipeline/policy_apply.py" ;;      # the learner writes this in Project 11                                                       # the learner writes these in Project 03
   esac
+  cp -R "$HERE/checkpoints/base/app/." "$HERE/app/"      # the files of the baseline application that no checkpoint carries (prompt.txt, llm.py, ...), so an edit to one does not follow the learner into later projects
   for step in $(chain_for "$name"); do
     if [ -d "$HERE/checkpoints/$step/app" ]; then cp -R "$HERE/checkpoints/$step/app/." "$HERE/app/"; fi
     if [ -d "$HERE/checkpoints/$step/pipeline" ]; then cp -R "$HERE/checkpoints/$step/pipeline/." "$HERE/pipeline/"; fi      # Project 11: the three files the learner edits
@@ -1300,7 +1301,8 @@ cmd_clean() {
   for img in "findesk-supply:${FINDESK_PROJECT:-p06}" "$K8S_IMAGE" "${FINDESK_UT_PROJECT:-findesk-ut}-app:latest" ; do docker image rm "$img" >/dev/null 2>&1 || true; done
   if [ -z "${FINDESK_PROJECT:-}" ]; then
     docker image rm findesk-pipeline-tools:3 >/dev/null 2>&1 || true
-    docker volume rm fd-pipeline-trivy >/dev/null 2>&1 || true
+    docker volume rm fd-pipeline-trivy-ef6d6d21b0d5 >/dev/null 2>&1 || true
+    docker volume rm fd-pipeline-trivy >/dev/null 2>&1 || true      # the floating cache of earlier versions of this lab
   fi
   echo "clean: the containers, the database volume and the images this lab built are removed (images pulled from a registry, such as the database image, stay)"
 }

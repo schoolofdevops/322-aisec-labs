@@ -2,7 +2,7 @@
 # stages.sh sources it. Each stage runs one tool in a container on the scratch copy with run_tool (run.sh) and leaves a JSON report and an exit code
 # for gate.py. Several flags stop a change from switching its own scan off (a gitleaks allow comment, an ignore file the change ships, a nosec comment,
 # a Trivy ignore file) and keep the key out of the reports (redaction); the lab page explains them.
-# $GITLEAKS, $TRIVY and $TOOLS are the pinned images; $TRIVY_CACHE and $DOCKER_SOCK are the volume and socket that only the Trivy stages get.
+# $GITLEAKS, $TRIVY and $TOOLS are the pinned images; $TRIVY_CACHE and $DOCKER_SOCK are the volume (a vulnerability database snapshot pinned by digest, downloaded once by ensure_trivy_db) and the socket that only the Trivy stages get.
 
 stage_secrets() {
   run_tool secrets "$GITLEAKS" directory /src --config /rules/gitleaks.toml --redact --no-banner \
@@ -15,12 +15,14 @@ stage_code() {
 }
 
 stage_dependencies() {
-  ONLINE=1 DOCKER_ARGS="$TRIVY_CACHE" run_tool dependencies "$TRIVY" fs --scanners vuln --ignorefile "" --exit-code 10 \
+  ensure_trivy_db
+  DOCKER_ARGS="$TRIVY_CACHE" run_tool dependencies "$TRIVY" fs --scanners vuln --skip-db-update --ignorefile "" --exit-code 10 \
     --format json --output /out/dependencies.raw --quiet /src/requirements.txt
 }
 
 stage_image() {
-  ONLINE=1 DOCKER_ARGS="$TRIVY_CACHE $DOCKER_SOCK" run_tool image "$TRIVY" image --scanners vuln --ignorefile "" --ignore-unfixed --exit-code 10 \
+  ensure_trivy_db
+  DOCKER_ARGS="$TRIVY_CACHE $DOCKER_SOCK" run_tool image "$TRIVY" image --scanners vuln --skip-db-update --ignorefile "" --ignore-unfixed --exit-code 10 \
     --format json --output /out/image.raw --quiet "${UT_PROJECT}-app"
 }
 

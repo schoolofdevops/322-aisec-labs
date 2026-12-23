@@ -112,7 +112,17 @@ cp "$PIPE/ut.compose.yaml" "$UTDIR/compose.yaml"; cp "$PIPE/instance.env" "$UTDI
 
 # helpers for the stages (stages.sh uses them)
 DOCKER_SOCK="-v /var/run/docker.sock:/var/run/docker.sock"      # only the image scan gets this: see the lab page
-TRIVY_CACHE="-v fd-pipeline-trivy:/root/.cache/trivy"
+# The vulnerability database is a snapshot pinned by digest, like the scanner images: the same change gets the same findings on any day. A real pipeline
+# scans against a current database (see the lab page); the lab pins one so that its output can be compared. The snapshot is downloaded once into a volume
+# named after it, and the scanners never update it.
+TRIVY_DB=ghcr.io/aquasecurity/trivy-db@sha256:ef6d6d21b0d510a7bc42dfc9f0508226368542cb484a5f4032027ceac76bffb1
+TRIVY_CACHE="-v fd-pipeline-trivy-ef6d6d21b0d5:/root/.cache/trivy"
+ensure_trivy_db() {   # the snapshot is in the volume, or it is downloaded now (about 150 MB); a failed download leaves the scanner with no answer, which the policy treats as an error
+  # shellcheck disable=SC2086
+  docker run --rm --network none $TRIVY_CACHE --entrypoint test "$TRIVY" -f /root/.cache/trivy/db/trivy.db 2>/dev/null && return 0
+  # shellcheck disable=SC2086
+  docker run --rm $TRIVY_CACHE "$TRIVY" image --download-db-only --db-repository "$TRIVY_DB" --quiet >"$OUT/trivy-db.log" 2>&1
+}
 if [ "${LLM_MODE:-replay}" = live ]; then LLM_ARGS="-e LLM_MODE -e LLM_BASE_URL -e LLM_API_KEY -e LLM_MODEL"; MODEL_ONLINE=1
 else LLM_ARGS="-e LLM_MODE=replay"; MODEL_ONLINE=""; fi      # your model key goes to the model evaluation in live mode only, never to the instance under test
 DB_STEPS="p01-reference p02-start p02-reference p03-start p03-reference"

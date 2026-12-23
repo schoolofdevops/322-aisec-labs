@@ -1,4 +1,5 @@
-FROM python:3.13.18-slim
+# The base image is pinned by digest, so a rebuild on another day starts from the same layers (and the image scan of Project 11 sees the same packages).
+FROM python:3.13.18-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
 WORKDIR /app
 COPY requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir -r /tmp/requirements.txt

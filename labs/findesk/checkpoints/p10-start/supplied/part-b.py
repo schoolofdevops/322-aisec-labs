@@ -165,7 +165,11 @@ def digest(text):
 # p10: edit here (Part B). Type collect(): what to keep before containment changes anything (about seven lines).
 # Replace everything down to the end marker.
 def collect(incident):
-    """What to keep."""
+    """What to keep. Return a list of (kind, name, content) items; content is text, and the rest of the system relies on this shape:
+    - one item per log file: ("log", <source name>, <the file's text>), from live_logs(incident);
+    - one item per policy file: ("state", "policy:" + <file name>, <its content>), from the ir_policy table;
+    - one item named "tokens" and one named "settings", kind "state", each holding the whole table as ONE JSON string (json.dumps of db.rows(...)).
+    Never a token's secret. For this incident that is 5 items."""
     return []
 # p10: end of the block to replace (Part B).
 
@@ -214,6 +218,7 @@ def need_evidence(filed_under):
 # p10: edit here (Part C). Timeline: today every entry is accepted and its time is copied as the log wrote it.
 # Replace everything down to the end marker.
 def to_utc(ts):
+    """Return a timezone-aware datetime in UTC, or None when ts carries no zone. A string is wrong: gaps() and the sort compare datetimes."""
     return ts                                  # the time as the log wrote it, zone or no zone
 
 

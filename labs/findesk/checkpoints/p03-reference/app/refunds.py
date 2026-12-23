@@ -256,3 +256,4 @@ def execute_endpoint(req: Act, authorization: str = Header(None)):
     rdb.audit("exec", user["name"], "execute", "allow", tenant_id=user["tenant_id"], approval_id=req.approval_id, payment_id=req.payment_id,
               detail={"amount": req.amount, "recipient": req.recipient, "refund_id": out["refund_id"]})
     return out
+# A proposal is never edited. A correction is a new proposal, so the requester of record is the person whose action is approved.

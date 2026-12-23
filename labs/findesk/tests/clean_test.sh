@@ -34,7 +34,7 @@ check "clean removes the image of the temporary pipeline instance of Project 11"
 check "a named copy leaves the pipeline tools image and the scanner cache, which copies share" 'called_not "findesk-pipeline-tools" && called_not "fd-pipeline-trivy"'
 check "clean says what it did" 'grep -q "^clean:" <<<"$OUT"'
 run "" clean
-check "the first copy also removes the pipeline tools image and the scanner cache" 'called "image rm findesk-pipeline-tools:3" && called "volume rm fd-pipeline-trivy"'
+check "the first copy also removes the pipeline tools image and the scanner cache" 'called "image rm findesk-pipeline-tools:3" && called "volume rm fd-pipeline-trivy-ef6d6d21b0d5"'
 run tproj down
 check "down keeps the data: it does not remove volumes or images" 'called "compose --profile [*] down" && called_not "--volumes" && called_not "image rm"'
 run tproj help
