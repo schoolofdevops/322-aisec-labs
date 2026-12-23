@@ -4,20 +4,9 @@ import sys
 import pytest
 
 sys.path.insert(0, "/checks")
-import db
 
 
 @pytest.fixture(autouse=True)
-def empty_day():
-    """Every Project 13 test starts from an empty day. The tests run only on the p13 checkpoints."""
-    pytest.importorskip("gateway")
-    saved = db.rows("SELECT * FROM service_credentials")            # the services' real credentials come back after each test
-    for table in ("usage_counters", "model_usage", "usage_alerts"):
-        db.run(f"TRUNCATE {table}")
-    yield
-    for table in ("usage_counters", "model_usage", "usage_alerts"):
-        db.run(f"TRUNCATE {table}")
-    db.run("DELETE FROM service_credentials")
-    for r in saved:
-        db.run("INSERT INTO service_credentials (token_sha256, service, created_at, revoked_at) VALUES (%s, %s, %s, %s)",
-               r["token_sha256"], r["service"], r["created_at"], r["revoked_at"])
+def on_the_p13_checkpoints():
+    """The Project 13 tests need the stand-in provider and the services, which exist only on the p13 checkpoints. They need no running gateway."""
+    pytest.importorskip("provider")

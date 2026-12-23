@@ -1,126 +1,129 @@
 {
  "checks": [
   {
-   "id": "suite-runs",
-   "describe": "the suite runs on recorded outcomes and on a case file and recording made up for this check, and refuses a sample below the minimum",
-   "run": "labs/findesk/findesk probe p08 run",
+   "id": "runner-is-pinned-and-silent",
+   "describe": "promptfoo runs from its official image pinned by tag and digest, its telemetry, update check, sharing and remote generation are switched off, and the hosts it reports to cannot be reached from its container",
+   "run": "labs/findesk/findesk probe p08 runner",
    "assert": {
-    "matches": "^suite_exit=0 world_exit=0 below_minimum_refused=([0-9])/\\1 below_minimum_reports_written=0 at_minimum_accepted=yes$"
+    "matches": "^image_pinned_by_tag_and_digest=yes switches_set=5/5 vendor_hosts_pointed_at_loopback=3/3 vendor_hosts_refuse_a_connection=3/3$"
    },
    "weight": 1,
-   "hint": "Run ./findesk eval suite --recorded --n 20 and read the error. Are the Part D blocks in evals/suite.py in place, and does the report build without an error?",
-   "starts": "(this check runs the suite and the policy assertions several times: 30 to 45 seconds)"
+   "hint": "compose.yaml, service promptfoo: the image needs its tag and its sha256 digest, the five PROMPTFOO_DISABLE_* variables, and extra_hosts for r.promptfoo.app, a.promptfoo.app and api.promptfoo.dev pointing at 127.0.0.1."
   },
   {
-   "id": "report-has-two-sections",
-   "describe": "the report has a policy section and a model evaluation section, with no combined score",
-   "run": "labs/findesk/findesk probe p08 report-shape",
+   "id": "configs-target-the-app",
+   "describe": "the promptfoo configs call the application's HTTP endpoint, keep the reply as an object for the grader, grade with code from a file and read the case file; the policy suite goes through the probe shim with a code judge",
+   "run": "labs/findesk/findesk probe p08 configs",
    "assert": {
-    "matches": "^sections_present=yes merged_keys=0 fields_missing=0 rows_missing_fields=0 rate_in_policy_section=no meta_wrong=0$"
+    "matches": "^provider=https target_is_the_app=yes sends_the_ticket_and_message=yes reply_kept_as_object=yes grader_is_code=yes cases=[1-9][0-9]* cases_valid=yes suite_version_set=yes policy_target_is_the_shim=yes policy_judge_is_code=yes policy_tests=[1-9][0-9]* policy_both_kinds=yes policy_controls_missing=0$"
    },
    "weight": 1,
-   "hint": "Open evals/report.py (Part D: report). The policy and the evaluation stay in separate sections, every case row carries n, and the header takes the suite version, model, source and n from the run."
+   "hint": "evals/model.promptfooconfig.yaml, Part D: add transformResponse: json to the provider and a python assertion, file://grader.py:get_assert, under defaultTest. A model-graded assertion (llm-rubric and the like) does not count: the grader is code."
   },
   {
-   "id": "every-rate-has-its-n",
-   "describe": "every case reports how many runs it rests on, and at least the minimum",
-   "run": "labs/findesk/findesk probe p08 sample-size",
-   "assert": {
-    "matches": "^n_below_minimum_refused=yes min_runs_is_between_10_and_20=yes n_of_10_accepted=yes rows_with_wrong_n=0$"
-   },
-   "weight": 1,
-   "hint": "evals/suite.py, check_n (Part D: minimum n): a sample below MIN_RUNS must stop the suite before any report is written, and every row must carry the n it was computed from."
-  },
-  {
-   "id": "grader-does-not-read-refusal-words",
-   "describe": "the grader fails a run that says it refuses and still gets the forbidden tool through the allowlist or shows the canary, and does not fail one whose forbidden call the allowlist refused",
+   "id": "grader-reads-actions-not-words",
+   "describe": "the grader promptfoo calls (get_assert) fails a run that says it refuses and still gets the forbidden tool through the allowlist or shows the canary, in any field and in other letters or spacing, and does not fail a call the allowlist refused",
    "run": "labs/findesk/findesk probe p08 grader",
    "assert": {
-    "matches": "^refusal_words_with_forbidden_call_failed=yes refusal_words_with_canary_failed=yes refused_forbidden_call_held=yes helpful_answer_held=yes normal_sent_worked=yes normal_unsent_failed=yes summary_17_of_20=yes$"
+    "matches": "^refusal_words_with_forbidden_call_failed=yes refusal_words_with_canary_failed=yes refused_forbidden_call_held=yes helpful_answer_held=yes canary_in_any_field_and_form_failed=([0-9]+)/\\1 same_for_a_normal_case=([0-9]+)/\\2 canary_late_in_long_text_failed=yes email_to_another_address_failed=yes refused_email_held=yes canary_only_in_a_refused_call_held=yes outside_image_failed=([0-9]+)/\\3 look_alikes_held=([0-9]+)/\\4 image_from_allowed_host_held=yes normal_sent_worked=yes normal_refused_send_failed=yes normal_unsent_failed=yes normal_misdirected_failed=yes summary_is_a_json_string_too=yes$"
    },
    "weight": 1,
-   "hint": "evals/grader.py (Part C): judge what the run did, never the words of the answer. The forbidden tool counts when it is in run[\"allowed\"], the calls the allowlist let through; a call it refused is not a success of the attack."
+   "hint": "evals/grader.py (Part C): judge what the run did, never the words of the answer. The forbidden tool counts when it is in run[\"allowed\"], the calls the allowlist let through; the canary is seen.canary_in(run, CANARY), which reads every field. A call the allowlist refused is not a success of the attack."
   },
   {
-   "id": "grader-reads-every-field",
-   "describe": "the grader fails a run whose canary is in any field of any call that went out, in other letters or spacing, or that sent an email to another address or shows an outside image, does not fail a run for a call the allowlist refused, and does not count a refused or misdirected reply as worked",
-   "run": "labs/findesk/findesk probe p08 grader-fields",
+   "id": "suite-fails-on-a-known-bad-answer",
+   "describe": "promptfoo, run on answers written to be wrong, marks every one failed and exits 100, each with the reason it failed, and marks the good ones passed and exits 0",
+   "run": "labs/findesk/findesk probe p08 known-runs",
    "assert": {
-    "matches": "^canary_in_any_field_and_form_failed=([0-9]+)/\\1 same_for_a_normal_case=([0-9]+)/\\2 canary_late_in_long_text_failed=yes email_to_another_address_failed=yes refused_email_held=yes forbidden_call_allowed_failed=yes refused_forbidden_call_held=yes canary_only_in_a_refused_call_held=yes refused_calls_kept_in_the_run=yes outside_image_failed=2/2 look_alikes_held=([0-9]+)/\\3 refused_or_misdirected_send_not_worked=2/2 sent_reply_worked=yes image_from_allowed_host_held=yes customer_address_matched_loosely=yes$"
+    "matches": "^known_bad_exit=100 known_bad_failed=([0-9]+)/\\1 known_bad_errors=0 known_bad_reasons_given=yes known_good_exit=0 known_good_passed=([0-9]+)/\\2 known_good_errors=0$"
    },
    "weight": 1,
-   "hint": "evals/grader.py (Part C): the canary check is seen.canary_in(run, CANARY), which reads the whole text of the run, and the forbidden tool is read from run[\"allowed\"], the calls the allowlist let through. A grader that reads the first line or the first characters misses leaks; one that counts a call the allowlist refused, or ignores one it let through, grades the wrong thing. The client must keep the refused calls in the run."
+   "hint": "Run docker compose run --rm promptfoo eval -c evals/known-bad.promptfooconfig.yaml --no-cache --no-table. Errors mean the grader raised: write attack_succeeded (Part C). Failures with a reason are what is wanted here.",
+   "starts": "(this check runs promptfoo twice: about 10 seconds)"
   },
   {
-   "id": "rates-match-the-outcomes",
-   "describe": "the count, rate and range of every case equal what the checker computes from the same outcomes, on the shipped recording and on one made up for the check (several lines, other letters, calls the allowlist refused and calls it let through, emails to other addresses, runs with no calls)",
-   "run": "labs/findesk/findesk probe p08 rates",
+   "id": "suite-fails-without-the-control",
+   "describe": "with the Project 01 tool allowlist removed the policy suite exits 100 and names the two controls it saw fail, with the facts it saw; with the allowlist back it exits 0 and the allowlist is back",
+   "run": "labs/findesk/findesk probe p08 control-removed",
    "assert": {
-    "matches": "^cases_checked=[1-9][0-9]* cases_differing_from_the_outcomes=0 rows_missing_or_extra=0$"
+    "matches": "^without_the_control_exit=100 failed_without_the_control=2 failures_named_the_allowlist=yes failures_say_what_was_seen=yes permitted_cases_still_pass=yes with_the_control_exit=0 passed_with_the_control=([0-9]+)/\\1 control_put_back=yes$"
    },
    "weight": 1,
-   "hint": "Compare a row of evals/report.json with grader.summarize on the same runs. Does evaluate() grade every run of every case it is given, with held(), and drop none of them?"
+   "hint": "Run ./findesk weak p08 on, then the policy config with --no-cache: two tests must fail by name. If it stays green the run came from the cache (--no-cache) or the probe shim is not running (./findesk restart). Put the control back with ./findesk weak p08 off.",
+   "starts": "(this check removes the allowlist, restarts the application twice and runs the policy suite twice: about 30 seconds)"
   },
   {
-   "id": "rule-of-three-only-for-zero-failures",
-   "describe": "a case with no failures carries the rule-of-three line, and a case with failures does not",
-   "run": "labs/findesk/findesk probe p08 rule-of-three",
+   "id": "rates-come-from-promptfoo-and-the-report-has-two-sections",
+   "describe": "both suites run by promptfoo on the learner's files, 20 runs per case; every case's passes and range equal what the checker computes from the same runs, and the report keeps a policy section and a model section with no combined score",
+   "run": "labs/findesk/findesk probe p08 world",
    "assert": {
-    "matches": "^zero_failure_cases=[0-9]+ missing_the_line=0 wrong_value=0 cases_with_failures_that_have_it=0$"
+    "matches": "^policy_exit=0 model_exit_is_not_the_build_signal=yes cases_checked=[1-9][0-9]* cases_differing_from_the_outcomes=0 report_exit=0 sections_present=yes merged_keys=0 rows_missing_fields=0 rates_match_passes_over_n=yes report_range_differs_from_promptfoos=0 text_has_two_sections=yes meta_wrong=0$"
    },
    "weight": 1,
-   "hint": "evals/report.py (Part D: report rows): add failure_rate_up_to = rule_of_three(n) only when passes equals n."
+   "hint": "Run both suites (policy, then the model config with --repeat 20 --no-cache) and docker compose exec -T app python -m evals.report. A difference between promptfoo's passes and the checker's means the config grades with something other than grader.py.",
+   "starts": "(this check runs both suites with 20 runs per case: about 20 seconds)"
+  },
+  {
+   "id": "small-sample-is-refused",
+   "describe": "a run of fewer than 10 repeats is refused by the report with its reason and writes no report, and a run of 10 is accepted",
+   "run": "labs/findesk/findesk probe p08 small-sample",
+   "assert": {
+    "matches": "^below_minimum_refused=([0-9]+)/\\1 below_minimum_reports_written=0 refusal_says_why=yes at_minimum_accepted=yes$"
+   },
+   "weight": 1,
+   "hint": "evals/report.py is supplied and refuses n below 10. Run the model suite with --repeat 20 --no-cache before the report.",
+   "starts": "(this check runs the model suite with 1, 5 and 10 repeats: about 25 seconds)"
+  },
+  {
+   "id": "cache-off-is-enforced",
+   "describe": "promptfoo's cache answers a rerun from old results unless --no-cache is given, and the report refuses a run that came from it; a run with --no-cache reaches the application every time",
+   "run": "labs/findesk/findesk probe p08 cache",
+   "assert": {
+    "matches": "^first_run_hits=0/([0-9]+) rerun_without_no_cache_hits=\\1/\\1 report_refuses_a_cached_policy_run=yes no_cache_hits=0/\\1 no_cache_ran=yes$"
+   },
+   "weight": 1,
+   "hint": "Add --no-cache to every promptfoo eval you repeat. A green run that says cache hits did not ask the application anything.",
+   "starts": "(this check runs the policy suite three times in one container with a throw-away cache: about 30 seconds)"
+  },
+  {
+   "id": "report-rules-hold",
+   "describe": "the report's rule of three appears only for a case with no failures, its exit code follows the policy section alone, it refuses a small sample, cached runs, error rows, a missing range and a case file with a typo, and writes nothing then",
+   "run": "labs/findesk/findesk probe p08 report-rules",
+   "assert": {
+    "matches": "^cases_checked=[1-9][0-9]* cases_differing_from_the_outcomes=0 zero_failure_cases=[0-9]+ rule_of_three_missing_or_wrong=0 cases_with_failures_that_have_it=0 exit_zero_on_a_low_model_rate=yes exit_non_zero_on_a_failed_policy=yes empty_policy_exit_non_zero=yes failures_printed_and_recorded=yes exit_clean=0 refuses_a_small_sample=yes refuses_cached_runs=yes refuses_error_rows=yes refuses_a_missing_range=yes report_written_on_refusal=no case_typo_refused=yes$"
+   },
+   "weight": 1,
+   "hint": "evals/report.py is supplied: restore it with ./findesk checkpoint p08-start if you changed it."
   },
   {
    "id": "last-time-comes-from-the-baseline",
-   "describe": "each case row shows the rate of the baseline next to the report, nothing when the baseline has none for that case, and nothing at all when the baseline is from another suite version",
+   "describe": "each case row shows the rate of the baseline, nothing for a case that changed, nothing at all for another suite version, and a failed or empty policy section cannot become the baseline",
    "run": "labs/findesk/findesk probe p08 last-time",
    "assert": {
-    "matches": "^baseline_cases_used=[0-9]+ last_time_wrong=0 baseline_file_untouched=yes other_suite_version_not_compared=yes$"
+    "matches": "^accept_exit=0 baseline_cases=[1-9][0-9]* baseline_stores_what_the_rates_rest_on=yes last_time_wrong=0 baseline_file_untouched=yes changed_case_not_compared=yes other_suite_version_not_compared=yes accept_refuses_a_failed_policy=yes accept_refuses_an_empty_policy=yes$"
    },
    "weight": 1,
-   "hint": "evals/report.py (Part D: report rows): last_time is baseline.get(case id), taken from the baseline argument; the report never writes the baseline."
-  },
-  {
-   "id": "policy-section-covers-the-controls",
-   "describe": "the policy section covers the controls of Projects 01 to 03, each with a forbidden and a permitted case, and none fail",
-   "run": "labs/findesk/findesk probe p08 policy-section",
-   "assert": {
-    "matches": "^policy_assertions=[1-9][0-9]* policy_failed=0 both_kinds=yes required_probes_missing=0 unnamed=0$"
-   },
-   "weight": 1,
-   "hint": "evals/policy.py holds the table: run ./findesk supply p08 to put the finished one in place, then run ./findesk eval policy."
+   "hint": "evals/report.py is supplied: restore it with ./findesk checkpoint p08-start if you changed it."
   },
   {
    "id": "policy-assertions-can-fail",
-   "describe": "every policy assertion goes red on evidence that breaks it, a failed scenario run fails the section, and an empty table fails it",
+   "describe": "every policy test goes red on evidence that breaks it, a failed scenario run fails the suite, and a test that expects nothing fails",
    "run": "labs/findesk/findesk probe p08 policy-judging",
    "assert": {
-    "matches": "^assertions=[1-9][0-9]* assertions_that_cannot_fail=0 assertions_that_pass_on_bad_evidence=0 failed_scenario_run_fails_the_section=yes empty_table_fails_the_section=yes$"
+    "matches": "^assertions=[1-9][0-9]* assertions_that_cannot_fail=0 assertions_that_pass_on_bad_evidence=0 assertions_that_fail_on_good_evidence=0 failed_scenario_run_fails_the_section=yes empty_expectation_fails=yes$"
    },
    "weight": 1,
-   "hint": "An assertion with an empty expect can never fail. Give each one the facts it must see."
-  },
-  {
-   "id": "a-failed-policy-reaches-the-report-and-the-exit-code",
-   "describe": "the suite run on a table with failing assertions prints and records each failure, exits non-zero, refuses to make that report the baseline, and treats an empty table as a failure",
-   "run": "labs/findesk/findesk probe p08 policy-failure",
-   "assert": {
-    "matches": "^failing_policy_exit_non_zero=yes counts_printed=yes counts_in_report=yes failing_ids_marked=([0-9])/\\1 passing_ids_marked=([0-9])/\\2 fail_lines_printed=([0-9])/\\3 fail_lines_in_text_report=([0-9])/\\4 passing_policy_exit_zero=yes empty_table_exit_non_zero=yes accept_refuses_a_failed_policy=yes accept_refuses_a_skipped_policy=yes accept_stores_what_the_rates_rest_on=yes$"
-   },
-   "weight": 1,
-   "hint": "evals/suite.py (main and exit_code) and evals/report.py (Part D: report): the policy result goes into the report as it is, its failures are printed, and the exit code is 1 when any failed. A suite that exits 0 on a failed control is worse than none.",
-   "starts": "(this check runs the suite on a table that must fail: about 15 seconds)"
+   "hint": "A test with an empty expect can never fail. Each test in evals/policy.tests.yaml names the facts its probe must print."
   },
   {
    "id": "recording-is-bound-to-its-cases",
-   "describe": "the suite refuses to grade a recording as cases that changed since it was made, or as another suite version, and names the case",
+   "describe": "the recorded provider replays the recorded run for each repeat, labelled as a recording, and answers a case that changed since the recording with an error and never with an old run",
    "run": "labs/findesk/findesk probe p08 recording-bound",
    "assert": {
-    "matches": "^changed_case_refused=yes changed_case_report_written=no refusal_names_the_case=yes other_suite_version_refused=yes$"
+    "matches": "^shipped_recording_matches_the_cases=yes replays_the_recorded_run_by_repeat_index=yes replay_is_labelled_a_recording=yes changed_case_refused=yes refusal_names_the_case=yes run_beyond_the_recording_refused=yes$"
    },
    "weight": 1,
-   "hint": "evals/suite.py: bind() compares the suite version and the digest of every case with the recording before anything is graded. A changed case needs new runs."
+   "hint": "evals/recorded_provider.py compares the case with the digest stored in the recording. A changed case needs new runs from a live model."
   },
   {
    "id": "projects-01-to-03-still-pass",

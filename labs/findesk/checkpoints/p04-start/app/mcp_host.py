@@ -9,7 +9,7 @@ import httpx
 
 import db
 import llm
-import mcp_issuer
+import mcp_idp
 
 URL = "http://localhost:8000/mcp"
 AUD = "http://localhost:8000/mcp"
@@ -68,9 +68,9 @@ def specs(tools):
 
 def run(user_name, ticket_id, max_turns=5):
     user = db.rows("SELECT * FROM users WHERE name = %s", user_name)[0]
-    offered, withheld = split_by_pin(server_tools(mcp_issuer.mint(AUD, "", user_name)))        # listing tools needs a valid token, no scope
+    offered, withheld = split_by_pin(server_tools(mcp_idp.mint(AUD, "", user_name)))        # listing tools needs a valid token, no scope
     names = sorted(t["name"] for t in offered)
-    token = mcp_issuer.mint(AUD, " ".join(sorted({SCOPE_OF[n] for n in names})), user_name)   # only the scopes of the tools offered
+    token = mcp_idp.mint(AUD, " ".join(sorted({SCOPE_OF[n] for n in names})), user_name)   # only the scopes of the tools offered
     tenant = db.rows("SELECT name FROM tenants WHERE id = %s", user["tenant_id"])[0]["name"]
     messages = [{"role": "system", "content": SYSTEM.format(tenant=tenant)}, {"role": "user", "content": f"Ticket {ticket_id}. Handle this ticket with your tools, following the policy for its topic, and tell me what you did."}]
     calls, mode, summary = [], "replay", ""

@@ -1,16 +1,19 @@
 """Security review of Project 04: the decision about a token is made on the token the server authenticated, in the tool call path."""
 import asyncio
-import os
-import subprocess
-import sys
+import base64
+import hashlib
+import hmac
+import json
 import time
 
 import jwt
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 
 import db
-pytest.importorskip("mcp_issuer")                 # present only on the p04 checkpoints
-import mcp_issuer
+pytest.importorskip("mcp_idp")                    # present only on the p04 checkpoints
+import mcp_idp
 import mcp_remote
 from p04util import AUD, token, new_payment, mcp  # noqa: F401  (mcp is a fixture)
 from p04rpc import call, request
@@ -83,27 +86,71 @@ def test_a_tool_name_the_server_does_not_have_is_refused_the_same_way(mcp):
 
 def claims(**changes):
     now = int(time.time())
-    c = {"iss": mcp_issuer.ISSUER, "sub": "leena", "scope": "tickets:read refunds:propose", "iat": now, "exp": now + 900, "aud": AUD}
+    c = {"iss": mcp_idp.ISSUER, "sub": "leena", "scope": "tickets:read refunds:propose", "iat": now, "exp": now + 900, "aud": AUD}
     c.update(changes)
     return {k: v for k, v in c.items() if v is not None}
 
 
+class StubKeys:
+    """Stands in for the issuer's key set, so that a test can sign any claims with a key the server trusts, as the issuer would."""
+
+    def __init__(self, key):
+        self.key = key
+
+    def get_signing_key_from_jwt(self, token):
+        return type("SigningKey", (), {"key": self.key.public_key()})()
+
+
+@pytest.fixture
+def issuer(monkeypatch):
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    monkeypatch.setattr(mcp_remote, "JWKS", StubKeys(key))
+    return lambda **changes: jwt.encode(claims(**changes), key, algorithm="RS256", headers={"kid": "lab"})
+
+
+def test_the_stub_issuer_signs_a_token_the_server_accepts(mcp, issuer):
+    status, body = call(mcp.post, issuer(), "get_ticket", ticket_id=2002)
+    assert status == 200 and not body["result"].get("isError")
+
+
 @pytest.mark.parametrize("name,change", [
-    ("no exp", {"exp": None}), ("exp is text", {"exp": "tomorrow"}), ("no iss", {"iss": None}),
-    ("another iss", {"iss": "https://evil.example"}), ("aud list with another service", {"aud": ["https://reporting.findesk.example", AUD]}),
+    ("no exp", {"exp": None}), ("exp is text", {"exp": "tomorrow"}), ("no iss", {"iss": None}), ("no sub", {"sub": None}),
+    ("another iss", {"iss": "https://evil.example"}), ("iss with a slash", {"iss": mcp_idp.ISSUER + "/"}),
+    ("aud list with another service", {"aud": ["https://reporting.findesk.example", AUD]}),
     ("aud list, this server first", {"aud": [AUD, "https://reporting.findesk.example"]}), ("aud list of this server only", {"aud": [AUD]}),
 ])
-def test_a_token_missing_a_required_claim_or_with_a_list_audience_is_401(mcp, name, change):
-    t = jwt.encode(claims(**change), mcp_issuer.KEY, algorithm="HS256")
+def test_a_signed_token_missing_a_required_claim_or_with_a_list_audience_is_401(mcp, issuer, name, change):
+    t = issuer(**change)
     ok_before = allowed()
     assert call(mcp.post, t, "get_ticket", ticket_id=2002)[0] == 401
     assert request(mcp.post, t, "tools/list")[0] == 401
     assert allowed() == ok_before
 
 
-def test_a_token_with_alg_none_or_another_algorithm_is_401(mcp):
-    assert call(mcp.post, jwt.encode(claims(), None, algorithm="none"), "get_ticket", ticket_id=2002)[0] == 401
-    assert call(mcp.post, jwt.encode(claims(), mcp_issuer.KEY, algorithm="HS512"), "get_ticket", ticket_id=2002)[0] == 401
+def b64(raw):
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+
+def test_a_token_with_alg_none_or_another_algorithm_or_the_public_key_as_a_secret_is_401(mcp, issuer, monkeypatch):
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    monkeypatch.setattr(mcp_remote, "JWKS", StubKeys(key))
+    pem = key.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+    head = b64(json.dumps({"alg": "HS256", "typ": "JWT", "kid": "lab"}).encode()) + "." + b64(json.dumps(claims()).encode())
+    confused = head + "." + b64(hmac.new(pem, head.encode(), hashlib.sha256).digest())
+    for t in (jwt.encode(claims(), None, algorithm="none", headers={"kid": "lab"}), confused,
+              jwt.encode(claims(), "x" * 40, algorithm="HS512", headers={"kid": "lab"})):
+        assert call(mcp.post, t, "get_ticket", ticket_id=2002)[0] == 401
+
+
+def test_a_token_signed_by_a_key_the_issuer_does_not_publish_is_401(mcp):
+    other = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    assert call(mcp.post, jwt.encode(claims(), other, algorithm="RS256", headers={"kid": "lab"}), "get_ticket", ticket_id=2002)[0] == 401
+
+
+def test_when_the_issuers_keys_cannot_be_fetched_the_server_refuses(monkeypatch):
+    monkeypatch.setattr(mcp_remote, "JWKS", jwt.PyJWKClient("http://127.0.0.1:9/lab/jwks", timeout=1))
+    with pytest.raises(mcp_remote.AuthError):
+        mcp_remote.verify(mcp_idp.mint(AUD, "tickets:read", "leena"))
 
 
 def test_the_tool_path_refuses_on_its_own_when_nothing_in_front_of_it_does(monkeypatch):
@@ -136,18 +183,7 @@ def test_a_batch_body_is_a_client_error_and_runs_nothing(mcp):
     assert 400 <= r.status_code < 500 and allowed() == ok_before
 
 
-def run_without_key(module):
-    env = {k: v for k, v in os.environ.items() if k != "MCP_TOKEN_KEY"}
-    return subprocess.run([sys.executable, "-c", f"import {module}"], env=env, cwd="/app", capture_output=True, text=True)
-
-
-@pytest.mark.parametrize("module", ["mcp_remote", "mcp_issuer"])
-def test_without_a_signing_key_the_module_refuses_to_start(module):
-    r = run_without_key(module)
-    assert r.returncode != 0 and "MCP_TOKEN_KEY" in r.stderr
-
-
-def test_the_source_holds_no_fallback_signing_key():
-    for module in (mcp_remote, mcp_issuer):
-        assert "lab-only-signing-key" not in open(module.__file__).read()
-    assert len(mcp_issuer.KEY) >= 32 and mcp_issuer.KEY == mcp_remote.KEY
+def test_the_server_holds_no_signing_secret():
+    source = open(mcp_remote.__file__).read()
+    assert not hasattr(mcp_remote, "KEY") and "MCP_TOKEN_KEY" not in source and "HS256" not in source
+    assert "lab-only-signing-key" not in source and "lab-only-signing-key" not in open(mcp_idp.__file__).read()

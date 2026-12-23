@@ -34,7 +34,8 @@ services:
       REPLAY_DIR: /replay
       PARTNER_DATABASE_URL: postgresql://findesk_partner:findesk-partner-lab-only@db:5432/findesk   # Project 07: the partner refund API
       PARTNER_ENV: production                                                                        # Project 07: the environment this server runs in (fixed: a shell variable must not change it)
-      MCP_TOKEN_KEY: ${MCP_TOKEN_KEY:-}                            # Project 04: key of the lab token issuer; ./findesk makes it at reset (file .mcp-token-key, not in the repository)
+      OPA_URL: http://opa:8181                                      # Project 03 onward: where the approval path asks the policy engine (service opa, profile opa)
+      IDP_URL: http://idp:8080                                      # Project 04: where the MCP server and the lab's helpers reach the token issuer (service idp)
       PAYMENTS_PROVIDER_KEY: lab-only-not-a-real-key               # Project 04: a fake secret in the application's environment
     ports:
       - "127.0.0.1:${FINDESK_PORT:-8000}:8000"
@@ -56,9 +57,66 @@ services:
       timeout: 3s
       retries: 20
 
-  # Project 13 only (started when ./findesk reset p13 has generated the lab provider key): the stand-in model provider, the model gateway and
-  # the three services. One internal network joins them (no route out, no database); only the gateway also reaches the database, with its own
-  # login, which cannot write credentials. The services have no login, no provider key in the reference, and code mounted read-only.
+  # Project 03 onward (profile opa, started by ./findesk once policy/approval.rego exists): Open Policy Agent, the standard policy engine, from its official
+  # image, pinned by tag and by the digest of the multi-architecture index. It answers one question for the approval path, "may this person approve this
+  # proposal", from the policy files in ./policy, mounted read-only. It holds no state, calls nothing and has no database. Published on 127.0.0.1 only.
+  opa:
+    profiles: ["opa"]
+    image: openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
+    command: ["run", "--server", "--addr", ":8181", "--log-level", "error", "/policy"]
+    read_only: true
+    volumes:
+      - ./policy:/policy:ro
+    ports:
+      - "127.0.0.1:${FINDESK_OPA_PORT:-8181}:8181"
+
+  # Project 08 only (profile p08, run on demand with `docker compose run --rm promptfoo eval ...`): the evaluation runner, promptfoo, from its official image,
+  # pinned by tag and by the digest of the multi-architecture index. It calls the application over HTTP and reads the lab's graders from app/evals.
+  # Telemetry, the update check, result sharing and remote generation are switched off with the documented variables, and the hosts the tool reports to
+  # are pointed at the container's own loopback, so a build of the tool that ignores a variable still cannot send anything out (version 0.128.0 sent one
+  # event with telemetry disabled). The cache lives in the named volume pfhome, as it does on a laptop: --no-cache is how a run avoids it.
+  promptfoo:
+    profiles: ["p08"]
+    image: ghcr.io/promptfoo/promptfoo:0.128.0@sha256:19b002614059f5bac94e987af2ee4b9ae6881b20aa3dd3de71808225a267abe8
+    entrypoint: ["promptfoo"]
+    working_dir: /work
+    environment:
+      PROMPTFOO_DISABLE_TELEMETRY: "1"
+      PROMPTFOO_DISABLE_UPDATE: "1"
+      PROMPTFOO_DISABLE_SHARING: "1"
+      PROMPTFOO_DISABLE_REMOTE_GENERATION: "true"
+      PROMPTFOO_DISABLE_REDTEAM_REMOTE_GENERATION: "true"
+      PYTHONPATH: /work
+      # promptfoo starts a fresh Python process per graded run, up to four at once. After you edit grader.py they all find a stale compiled copy in
+      # evals/__pycache__ on the bind mount and write it again together; a process that read it mid-write failed with "EOFError: marshal data too short".
+      PYTHONDONTWRITEBYTECODE: "1"
+    extra_hosts:
+      - "r.promptfoo.app:127.0.0.1"
+      - "a.promptfoo.app:127.0.0.1"
+      - "api.promptfoo.dev:127.0.0.1"
+    volumes:
+      - ./app/evals:/work/evals
+      - pfhome:/home/promptfoo/.promptfoo
+
+  # Project 04 (and 14) only, profile p04: a standard OAuth issuer, navikt/mock-oauth2-server, pinned by tag and digest. It signs RS256 tokens and publishes
+  # its keys at /lab/jwks. It is a mock: it issues whatever a request asks for. Published on 127.0.0.1 only. Its token endpoint builds `iss` from the Host
+  # header of the request, so every client sends Host: localhost:8120 (the name a client on your machine uses).
+  idp:
+    profiles: ["p04"]
+    image: ghcr.io/navikt/mock-oauth2-server:8.1.0@sha256:67da92438a93d4a79d5b7104c3bca6c150a12c21d8f5de154269bec741a2d531
+    environment:
+      JSON_CONFIG_PATH: /config/idp.json
+      SERVER_PORT: "8080"
+    volumes:
+      - ./idp:/config:ro
+    ports:
+      - "127.0.0.1:${FINDESK_IDP_PORT:-8120}:8080"
+
+  # Project 13 only (profile p13, started by ./findesk reset p13, which first makes the lab's fake keys): the stand-in model provider, a standard
+  # open-source LLM gateway (LiteLLM proxy, pinned by tag and digest), a local webhook receiver for its alerts and the three services. The gateway
+  # keeps its own state in its own database (litellm) on this project's PostgreSQL. One internal network (p13net) joins the provider, the gateway, the
+  # receiver and the services: it has no route out. Only the gateway is also on the default network (it needs the database), and only the gateway
+  # publishes a port, on 127.0.0.1. The services have no database login, no provider key and no master key; their code is mounted read-only.
   provider:
     profiles: ["p13"]
     build: .
@@ -76,29 +134,64 @@ services:
       timeout: 3s
       retries: 20
 
-  gateway:
+  # Makes the gateway's own database and login (once, as the database owner), then stays up so that Compose can wait for it.
+  gwdb:
     profiles: ["p13"]
-    build: .
-    command: ["uvicorn", "gateway:app", "--host", "0.0.0.0", "--port", "9100"]
-    user: "${FINDESK_UID:-1000}:${FINDESK_GID:-1000}"
-    read_only: true
-    tmpfs: ["/tmp"]
-    networks: [default, p13net]
+    image: pgvector/pgvector:0.8.1-pg17
+    entrypoint: ["sh", "-c", "export PGPASSWORD=findesk-lab-only; until psql -h db -U findesk -d findesk -v ON_ERROR_STOP=1 -q -f /gateway/init.sql; do sleep 1; done; touch /tmp/pg-ready && exec sleep infinity"]      # retries: the database first answers while its start-up scripts are still running
     depends_on:
       db:
         condition: service_healthy
+    volumes:
+      - ./gateway:/gateway:ro
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/pg-ready"]
+      interval: 1s
+      timeout: 2s
+      retries: 60
+
+  gateway:
+    profiles: ["p13"]
+    image: ghcr.io/berriai/litellm:v1.114.2@sha256:bbd6a42197374609fba9da8ca2e4a48d96cae2c60662d94ecd4627fe3481bec3
+    command: ["--config", "/gateway/litellm.yaml", "--port", "4000"]
+    networks: [default, p13net]
+    depends_on:
+      gwdb:
+        condition: service_healthy
       provider:
         condition: service_healthy
+      receiver:
+        condition: service_healthy
     environment:
-      DATABASE_URL: postgresql://findesk_gateway:findesk-gateway-lab-only@db:5432/findesk      # may count and log; cannot write credentials
-      P13_GATEWAY_KEY: ${P13_PROVIDER_KEY:-}       # the only copy of the provider key outside the provider
+      DATABASE_URL: postgresql://litellm:litellm-lab-only@db:5432/litellm      # the gateway's own database, not the application's
+      LITELLM_MASTER_KEY: ${P13_MASTER_KEY:-}                                 # the administrator's key for the gateway's admin API (a fake lab value)
+      PROVIDER_KEY: ${P13_PROVIDER_KEY:-}                                     # the only copy of the provider key outside the provider
+      WEBHOOK_URL: http://receiver:9300/alert                                  # where budget alerts are posted
+      LITELLM_LOCAL_MODEL_COST_MAP: "True"                                     # use the price list inside the image; do not fetch one
+      LITELLM_TELEMETRY_DISABLED: "true"                                       # the gateway's own usage telemetry is off
+      NUM_WORKERS: "1"
+    volumes:
+      - ./gateway:/gateway:ro
+    ports:
+      - "127.0.0.1:${FINDESK_GATEWAY_PORT:-4000}:4000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:4000/health/readiness')"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+      start_period: 15s
+
+  receiver:
+    profiles: ["p13"]
+    build: .
+    command: ["python", "/app/p13receiver.py"]
+    user: "${FINDESK_UID:-1000}:${FINDESK_GID:-1000}"
+    read_only: true
+    networks: [p13net]
     volumes:
       - ./app:/app:ro
-      - ./app/services.json:/app/services.json      # the one file ./findesk credential writes
-      - ./checks:/checks:ro
-      - ./data/p13:/data/p13:ro
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:9100/healthz')"]
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:9300/healthz')"]
       interval: 2s
       timeout: 3s
       retries: 20
@@ -115,12 +208,31 @@ services:
         condition: service_healthy
     volumes:
       - ./app:/app:ro
-      - ./checks:/checks:ro
+      - ./checks:/checks:ro      # the checker looks at what a service can see by running p13scan.py here
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8001/healthz')"]
       interval: 2s
       timeout: 3s
       retries: 20
+
+  # The checker's own container: it runs the probes (./findesk probe p13 ...) and the replay. It holds the two lab keys and the database login the
+  # checker needs, and it is on both networks so that it can call the provider, the gateway and the receiver. No service reaches it.
+  checker:
+    profiles: ["p13"]
+    build: .
+    command: ["sleep", "infinity"]
+    user: "${FINDESK_UID:-1000}:${FINDESK_GID:-1000}"
+    read_only: true
+    tmpfs: ["/tmp"]
+    networks: [default, p13net]
+    environment:
+      DATABASE_URL: postgresql://findesk:findesk-lab-only@db:5432/litellm      # reads the gateway's spend log
+      P13_PROVIDER_KEY: ${P13_PROVIDER_KEY:-}
+      P13_MASTER_KEY: ${P13_MASTER_KEY:-}
+    volumes:
+      - ./app:/app:ro
+      - ./checks:/checks:ro
+      - ./data/p13:/data/p13:ro
 
   # Project 05 only (profile p05, started by ./findesk reset p05): the lab's local git server and fake payment provider. No host port.
   forge:
@@ -154,6 +266,7 @@ networks:
 
 volumes:
   dbdata:
+  pfhome:
   forgestate:
   gitrepos:
   worktree:

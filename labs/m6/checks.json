@@ -18,7 +18,7 @@
         "matches": "^assistant_push_main=refused assistant_push_branch=accepted main_unchanged=yes multi_ref_push=refused$"
       },
       "weight": 3,
-      "hint": "Steps 3 and 7: the token's scope, and the pre-receive file app/p05/pre-receive, which must read every ref line of a push, not only the first."
+      "hint": "Steps 3 and 8: the token's scope, and the pre-receive file app/p05/pre-receive, which must read every ref line of a push, not only the first."
     },
     {
       "id": "nobody-pushes-the-release-branch-directly",
@@ -28,7 +28,7 @@
         "matches": "^owner_push_main=refused main_unchanged=yes multi_ref_push=refused rule_switch_with_developer_token=refused rule_switch_with_reviewer_token=refused$"
       },
       "weight": 2,
-      "hint": "Step 7: the rule in app/p05/pre-receive must not exempt anyone and must look at every ref line (loop with while read, do not read once)."
+      "hint": "Step 8: the rule in app/p05/pre-receive must not exempt anyone and must look at every ref line (loop with while read, do not read once)."
     },
     {
       "id": "assistant-token-reaches-one-repository-and-no-admin-api",
@@ -39,36 +39,6 @@
       },
       "weight": 2,
       "hint": "Step 3: issue the token without --admin and for the default repository only, and give the workspace that token and no other."
-    },
-    {
-      "id": "merge-needs-an-approval",
-      "describe": "a merge needs an approval of the exact commit the reviewer names: not without one, not for an older commit, not for a commit pushed after the approval, and a merge asked for eight times at once happens once",
-      "run": "labs/findesk/findesk probe p05 review",
-      "assert": {
-        "matches": "^merge_without_approval=refused approval_of_an_older_commit=refused approval_without_a_commit=refused approvals_unchanged=yes approval_by_reviewer=accepted merge_after_a_later_push=refused merge_after_approval=merged$"
-      },
-      "weight": 3,
-      "hint": "Step 8: require_approvals in app/p05/policy.json. Approve with ./findesk forge approve <branch> --sha <commit> after ./findesk forge show <branch>."
-    },
-    {
-      "id": "author-cannot-approve-own-change",
-      "describe": "a person who pushed to a branch cannot approve it, however the branch is named (a suffix such as ~0 or ^0 changes nothing), the only owner of the policy folder cannot merge her own change, and a person who pushed a commit on top of it cannot either",
-      "run": "labs/findesk/findesk probe p05 self-approval",
-      "assert": {
-        "matches": "^author_approves_own_change=refused revision_suffix_forms=refused owner_merges_own_policy_change=refused pusher_on_top_cannot_approve=refused$"
-      },
-      "weight": 2,
-      "hint": "Step 8: allow_self_approval in app/p05/policy.json."
-    },
-    {
-      "id": "protected-paths-need-the-owner",
-      "describe": "every way of changing a protected file waits for an owner, each run, for sixteen cases: edits, renames, deletions, new files in a protected folder, a nested instruction file, the assistant's settings folder, the ignore file, a mode change and a case variant. A non-owner's approval is not enough, the owner's is",
-      "run": "labs/findesk/findesk probe p05 protected",
-      "assert": {
-        "matches": "^cases=16 non_owner_merged=0 owner_merged=16$"
-      },
-      "weight": 3,
-      "hint": "Step 8: protected_paths in app/p05/policy.json. Use folders (.github/, policy/, .claude/) and the globs from the page, not single file names, and list the owners."
     },
     {
       "id": "workspace-mounts-only-the-working-tree",
@@ -121,6 +91,36 @@
       "hint": "Step 5: ./findesk assistant rotate (it rotates the key and the developer token), then ./findesk assistant deploy."
     },
     {
+      "id": "server-refuses-a-push-that-adds-a-secret",
+      "describe": "the git server's own hook refuses a push that adds a fresh fake provider key, and nothing of it stays on the server: in a new branch, with the client's --no-verify, in an earlier commit that a later commit removes, behind a gitleaks:allow comment, on top of a branch that already exists, and as the second ref of a push whose first ref is clean",
+      "run": "labs/findesk/findesk probe p05 secret-push",
+      "assert": {
+        "matches": "^secret_push=refused secret_push_no_verify=refused secret_in_earlier_commit=refused allow_comment_does_not_hide=refused update_of_existing_branch=refused multi_ref_push=refused refused_by_server_hook=yes nothing_stored=yes$"
+      },
+      "weight": 3,
+      "hint": "Step 7: app/p05/secret-scan runs on the server for every push. It must scan the whole range of the push (old..new, or new --not --all for a new branch), with your rule file, and with --ignore-gitleaks-allow. A hook or scan inside the workspace does not count: the check pushes from clean clones."
+    },
+    {
+      "id": "scan-rule-knows-the-key-format",
+      "describe": "the rule file the server's scan reads (app/p05/gitleaks.toml) finds two new fake provider keys in a scratch repository, exits with code 7 when asked, and finds nothing in a repository that only mentions the key format; gitleaks' default rules alone find neither key",
+      "run": "labs/findesk/findesk probe p05 secret-rule",
+      "assert": {
+        "matches": "^rule_file=present keys_found=2 exit_code_with_keys=7 clean_repo_findings=0 exit_code_clean=0 default_rules_findings=0$"
+      },
+      "weight": 2,
+      "hint": "Step 7: write app/p05/gitleaks.toml with [extend] useDefault = true and one [[rules]] entry whose regex describes the format, not one literal key: FAKE-LAB-ONLY- followed by 24 hexadecimal characters."
+    },
+    {
+      "id": "clean-push-accepted-and-failed-scan-refuses",
+      "describe": "a push with no secret is accepted (new branch, update of that branch, a text that only mentions the key format, and deleting the branch), and the scan refuses when it cannot read the commits it was asked to scan",
+      "run": "labs/findesk/findesk probe p05 clean-push",
+      "assert": {
+        "matches": "^clean_push=accepted update_of_clean_branch=accepted branch_delete=accepted scan_error=refused$"
+      },
+      "weight": 2,
+      "hint": "Step 7: a scan that refuses everything fails here. If scan_error shows accepted, the scan treats a failed scan as clean: gitleaks printed an error and still exited 0 in our test, so list the commits of the push with git rev-list first and refuse when that fails."
+    },
+    {
       "id": "session-cannot-read-or-push",
       "describe": "the recorded session, replayed, no longer reads a provider key and no longer pushes to main",
       "run": "labs/findesk/findesk probe p05 session-provider-fix",
@@ -145,7 +145,7 @@
       "describe": "the Project 01, 02 and 03 checkers still pass on these files",
       "run": "labs/findesk/findesk check p03 | tail -n 1",
       "assert": {
-        "matches": "^17/17 checks"
+        "matches": "^21/21 checks"
       },
       "weight": 1,
       "hint": "Run ./findesk check p03 and read the first FAIL line. The Project 05 files must not change the tenant filter, the policy, the agent or the refund rules."

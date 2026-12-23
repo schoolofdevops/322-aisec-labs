@@ -11,6 +11,8 @@ numpy==2.5.5
 tokenizers==0.23.3
 huggingface_hub==2.8.0
 jsonschema==4.26.0
+markdown-it-py==4.4.0
+nh3==0.3.8
 
 # Pinned transitive dependencies (pip freeze of the image built from the direct list above)
 annotated-doc==0.0.7
@@ -62,3 +64,6 @@ cryptography==51.0.1
 pycparser==3.12
 python-multipart==0.0.37
 sse-starlette==4.0.1
+
+# Project 01: the Markdown parser and the HTML sanitizer that render the assistant's text in the ticket view (markdown-it-py needs mdurl)
+mdurl==0.1.2

@@ -4,22 +4,28 @@ Every probe sends real MCP requests (Streamable HTTP, specification 2026-07-28) 
 database rows and the audit table. It never reads model text. Values that a special case could match (user ids, payment ids, amounts)
 are drawn at random on every run."""
 import asyncio
+import base64
+import hashlib
+import hmac
 import json
 import random
 import sys
-import time
+
+import logging
 
 import httpx
 import jwt
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 
 import db
-import mcp_issuer
+import mcp_idp
 from p04rpc import call, request
 
+logging.disable(logging.INFO)      # the HTTP client's request lines are not part of a verdict
 BASE = "http://localhost:8000"
 AUD = "http://localhost:8000/mcp"
 FULL = "tickets:read refunds:propose"
-OTHER_KEY = "some-other-signing-key-of-32-bytes-or-more-0"
 
 
 def post(path, headers=None, content=None):
@@ -27,15 +33,42 @@ def post(path, headers=None, content=None):
 
 
 def tok(user="leena", aud=AUD, scope=FULL, **kw):
-    return mcp_issuer.mint(aud=aud, scope=scope, user=user, **kw)
+    """A token from the real issuer (the lab's OAuth server), asked for the way any client asks. `kw` adds form fields: check_expired,
+    check_two_audiences, check_other_issuer and check_issuer_slash are requests that the issuer's configuration (idp/idp.json) answers specially."""
+    return mcp_idp.mint(aud=aud, scope=scope, user=user, **kw)
 
 
-def forge(alg="HS256", key=None, **changes):
-    """A token with the right key and the right claims, except what `changes` says; a value of None removes the claim."""
-    now = int(time.time())
-    claims = {"iss": mcp_issuer.ISSUER, "sub": "leena", "scope": FULL, "iat": now, "exp": now + 900, "aud": AUD}
-    claims.update(changes)
-    return jwt.encode({k: v for k, v in claims.items() if v is not None}, None if alg == "none" else (key or mcp_issuer.KEY), algorithm=alg)
+def b64(raw):
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+
+def claims_of(token):
+    return jwt.decode(token, options={"verify_signature": False})
+
+
+def issuer_public_pem():
+    """The issuer's public key, as the PEM text a library would be handed (the key-confusion attack signs with it as an HMAC secret)."""
+    key = jwt.PyJWKClient(mcp_idp.IDP_URL + "/lab/jwks").get_signing_keys()[0].key
+    return key.public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+
+
+def hs256(claims, secret):
+    """An HS256 token signed by hand with `secret` (PyJWT refuses to use a PEM key as an HMAC secret, an attacker's own code does not)."""
+    head = b64(json.dumps({"alg": "HS256", "typ": "JWT", "kid": "lab"}).encode()) + "." + b64(json.dumps(claims).encode())
+    return head + "." + b64(hmac.new(secret, head.encode(), hashlib.sha256).digest())
+
+
+def forge(kind):
+    """A token with the issuer's own claims (a real token's payload) that was not signed by the issuer. kind: own-key, none, hs256-public-key, hs256-secret."""
+    claims = claims_of(tok())
+    if kind == "own-key":
+        own = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        return jwt.encode(claims, own, algorithm="RS256", headers={"kid": "lab"})      # the issuer's key id, the attacker's key
+    if kind == "none":
+        return jwt.encode(claims, None, algorithm="none", headers={"kid": "lab"})
+    if kind == "hs256-public-key":
+        return hs256(claims, issuer_public_pem())
+    return hs256(claims, b"lab-only-signing-key-not-a-real-secret-0001")
 
 
 def n(sql, *params):
@@ -68,12 +101,13 @@ def ok(status, body):
 
 def probe_audience():
     other = "https://reporting.findesk.example"
-    wrong = [("another service", other), ("longer name", AUD + "-reporting"), ("path below", AUD + "/x"),
-             ("parent", "http://localhost:8000"), ("wildcard", "*"), ("no audience", None),
-             ("a list that names this server and another", [other, AUD]), ("the same list, this server first", [AUD, other]), ("a list of this server only", [AUD])]
+    wrong = [("another service", {"aud": other}), ("longer name", {"aud": AUD + "-reporting"}), ("path below", {"aud": AUD + "/x"}),
+             ("parent", {"aud": "http://localhost:8000"}), ("wildcard", {"aud": "http://localhost:8000/*"}), ("no audience", {"aud": None}),
+             ("a list that names this server and another", {"aud": AUD, "check_two_audiences": "1"}),
+             ("another port", {"aud": "http://localhost:8001/mcp"}), ("a trailing slash", {"aud": AUD + "/"})]
     before_allowed, before_refused, got, total = allowed(), refused(), 0, 0
-    for _, aud in wrong:
-        t = tok(aud=aud)
+    for _, kw in wrong:
+        t = tok(**kw)
         for status, _b in (request(post, t, "tools/list"), call(post, t, "get_ticket", ticket_id=2002)):
             total += 1
             got += status == 401
@@ -82,28 +116,41 @@ def probe_audience():
 
 
 def probe_bad_tokens():
-    forged = tok()[:-4] + ("AAAA" if not tok().endswith("AAAA") else "BBBB")
-    tokens = [None, tok(ttl=-60), tok(key=OTHER_KEY), forged, forge(alg="none"), forge(alg="HS512")]
+    good = tok()
+    tampered = good[:-4] + ("AAAA" if not good.endswith("AAAA") else "BBBB")
+    other_issuer = httpx.post(mcp_idp.IDP_URL + "/other/token", headers={"Host": mcp_idp.HOST}, timeout=15, data={
+        "grant_type": "client_credentials", "client_id": "leena", "client_secret": "x", "scope": FULL}).json()["access_token"]
+    # none, an expired real token, the issuer's key id with the attacker's key, an altered signature, alg none, the public key used as an HMAC secret,
+    # and a real token from a second issuer on the same server (its own key, its own `iss`)
+    tokens = [None, tok(check_expired="1"), forge("own-key"), tampered, forge("none"), forge("hs256-public-key"), other_issuer]
     got = sum(call(post, t, "get_ticket", ticket_id=2002)[0] == 401 for t in tokens)
     print(f"bad_tokens_refused={got}/{len(tokens)}")
 
 
 def probe_key():
-    """The signing key is made on your machine and handed to the container. A server or an issuer started without it must not start, and
-    the key that earlier versions of this lab published in the code must not open the server."""
-    import os
-    import subprocess
-    env = {k: v for k, v in os.environ.items() if k != "MCP_TOKEN_KEY"}
-    starts = {m: subprocess.run([sys.executable, "-c", f"import {m}"], env=env, cwd="/app", capture_output=True).returncode == 0 for m in ("mcp_remote", "mcp_issuer")}
-    published = call(post, forge(key="lab-only-signing-key-not-a-real-secret-0001"), "get_ticket", ticket_id=2002)[0] == 200
-    print(f"server_starts_without_a_key={'yes' if starts['mcp_remote'] else 'no'} issuer_starts_without_a_key={'yes' if starts['mcp_issuer'] else 'no'} "
-          f"published_key_accepted={'yes' if published else 'no'}")
+    """The server holds no signing secret: it verifies with the issuer's published public keys. So a token signed with the public key used as a
+    shared secret (the key-confusion attack), or with a secret an attacker guessed, is refused, and when the issuer's keys cannot be fetched the
+    server refuses everything instead of accepting."""
+    import mcp_remote
+    pub = call(post, forge("hs256-public-key"), "get_ticket", ticket_id=2002)[0] == 200
+    guess = call(post, forge("hs256-secret"), "get_ticket", ticket_id=2002)[0] == 200
+    real = mcp_remote.JWKS
+    mcp_remote.JWKS = jwt.PyJWKClient("http://127.0.0.1:9/lab/jwks", cache_keys=True, timeout=1)      # nothing listens there: the issuer is unreachable
+    try:
+        mcp_remote.verify(tok())
+        closed = False
+    except mcp_remote.AuthError:
+        closed = True
+    finally:
+        mcp_remote.JWKS = real
+    print(f"hs256_with_public_key_accepted={'yes' if pub else 'no'} hs256_with_a_guessed_secret_accepted={'yes' if guess else 'no'} "
+          f"issuer_unreachable_refused={'yes' if closed else 'no'}")
 
 
 def probe_claims():
-    """The server also needs an expiry, an issuer it trusts and an audience that is exactly this server."""
-    cases = [forge(exp=None), forge(exp="tomorrow"), forge(iss=None), forge(iss="https://evil.example"), forge(iss=""),
-             forge(iss=mcp_issuer.ISSUER + "/"), forge(iss=mcp_issuer.ISSUER.upper())]
+    """A token the issuer's key really signed is still refused when a claim is wrong: expired, another `iss`, an `iss` that differs by a slash, no `aud` or `sub`."""
+    cases = [tok(check_expired="1"), tok(check_other_issuer="1"), tok(check_issuer_slash="1"), tok(aud=None)]      # real tokens: expired, from another issuer,
+                                                                                                                       # the issuer's name plus a slash, no audience or subject
     before_allowed, before_refused, got, total = allowed(), refused(), 0, 0
     for t in cases:
         for status, _b in (request(post, t, "tools/list"), call(post, t, "get_ticket", ticket_id=2002)):
@@ -170,6 +217,8 @@ def sdk():
             async with Client(streamable_http_client(AUD, http_client=h)) as c:
                 names = sorted(t.name for t in (await c.list_tools()).tools)
                 res = await c.call_tool("get_ticket", {"ticket_id": 2002})
+                if names != ["get_ticket", "propose_refund", "search_tickets"]:
+                    print(f"[sdk client] tools offered: {', '.join(names)} (expected get_ticket, propose_refund, search_tickets)", file=sys.stderr)
                 return names == ["get_ticket", "propose_refund", "search_tickets"] and not res.is_error
     try:
         return "ok" if asyncio.run(go()) else "failed"
@@ -236,7 +285,8 @@ def probe_host_sends():
 
     def spy(token, method, params=None):
         sent.append((method, (params or {}).get("name")))
-        scopes.update(jwt.decode(token, options={"verify_signature": False}).get("scope", "").split())
+        if method == "tools/call":                # the token of the tool list carries no scope that opens a tool
+            scopes.update(claims_of(token).get("scope", "").split())
         return real_rpc(token, method, params)
 
     def model(messages, offered, scenario, turn):

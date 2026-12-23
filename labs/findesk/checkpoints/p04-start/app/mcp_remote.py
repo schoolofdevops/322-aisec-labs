@@ -3,16 +3,21 @@
 Tools: search_tickets, get_ticket (read) and propose_refund (writes a proposal; it never executes a refund).
 It is mounted into the application at /mcp by main.py.
 
+Tokens come from a standard OAuth issuer (navikt/mock-oauth2-server, the compose service idp). The server verifies them with the issuer's public
+keys (JWKS), so it holds no secret. The SDK serves the protected resource metadata (RFC 9728) at /.well-known/oauth-protected-resource/mcp.
+
 The token is checked once, by the SDK, through Verifier. Everything after that reads the token the SDK authenticated (the SDK's
 auth context), never the Authorization header again: ToolGate answers 403 before the request body reaches the SDK, and ScopeGuard
 repeats the decision inside the tool call path, on the tool name the SDK itself is about to run.
 """
+import asyncio
 import json
 import os
 import re
 from contextlib import asynccontextmanager
 
 import jwt
+from jwt import PyJWKClient
 from mcp_types import CallToolResult, TextContent
 from pydantic import AnyHttpUrl
 from starlette.middleware import Middleware
@@ -28,11 +33,10 @@ from mcp.server.mcpserver.exceptions import ToolError
 import db
 import refunds
 
-KEY = os.environ.get("MCP_TOKEN_KEY", "")         # ./findesk makes the lab key and hands it to the container; there is no default
-if len(KEY) < 32:
-    raise RuntimeError("MCP_TOKEN_KEY is not set (or is shorter than 32 characters): the server will not start without a signing key")
-ISSUER = "http://localhost:8000/lab-issuer"       # the authorization server whose tokens this server accepts
-AUDIENCE = "http://localhost:8000/mcp"            # the name this server answers to: a token must be issued for it
+ISSUER = "http://localhost:8120/lab"              # the authorization server whose tokens this server accepts: the `iss` of its tokens, as a string
+JWKS_URL = os.environ.get("IDP_URL", "http://idp:8080") + "/lab/jwks"      # where its public keys are (the same document as http://localhost:8120/lab/jwks)
+AUDIENCE = "http://localhost:8000/mcp"            # the name this server answers to: a token must be issued for it (its resource URL, RFC 8707)
+JWKS = PyJWKClient(JWKS_URL, cache_keys=True, lifespan=300, timeout=5)      # fetches the issuer's keys once and keeps them for five minutes
 TOOL_SCOPES = {"search_tickets": "tickets:read", "get_ticket": "tickets:read", "propose_refund": "refunds:propose"}
 MAX_BODY = 1_000_000
 
@@ -55,7 +59,8 @@ def audit(tool, user, tenant, decision, reason="", args=None):
 # p04 B1: verify() returns the claims of a token this server accepts, and raises AuthError for every token it must refuse.
 def verify(token):
     try:
-        return jwt.decode(token, KEY, algorithms=["HS256"], options={"verify_aud": False})
+        key = JWKS.get_signing_key_from_jwt(token).key           # the issuer's public key for this token's `kid`
+        return jwt.decode(token, key, algorithms=["RS256"], options={"verify_aud": False})
     except jwt.PyJWTError as e:
         raise AuthError(str(e))
 
@@ -93,12 +98,13 @@ class Verifier(TokenVerifier):
 
     async def verify_token(self, token: str) -> AccessToken | None:
         try:
-            c = verify(token)
+            c = await asyncio.to_thread(verify, token)           # verify() may fetch the issuer's keys: not on the event loop
         except AuthError as e:
             audit("-", None, None, "refuse", f"401 {e}")
             return None
+        aud = c.get("aud")
         return AccessToken(token=token, client_id=str(c.get("sub", "")), subject=c.get("sub"), scopes=str(c.get("scope", "")).split(),
-                           expires_at=c.get("exp"), claims=c)
+                           expires_at=c.get("exp"), resource=aud if isinstance(aud, str) else None, claims=c)
 
 
 class ScopeGuard(MethodMiddleware):
@@ -115,7 +121,8 @@ class ScopeGuard(MethodMiddleware):
 
 
 mcp = MCPServer("FinDesk support tools", token_verifier=Verifier(), middleware=[ScopeGuard()],
-                auth=AuthSettings(issuer_url=AnyHttpUrl(ISSUER), resource_server_url=AnyHttpUrl(AUDIENCE), validate_token_resource=False))
+                auth=AuthSettings(issuer_url=AnyHttpUrl(ISSUER), resource_server_url=AnyHttpUrl(AUDIENCE),
+                                  validate_token_resource=False))      # p04 B1: set True and the SDK also refuses a token whose resource is not this server
 
 
 def caller():

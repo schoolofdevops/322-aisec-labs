@@ -1,0 +1,10 @@
+# A suite that stays green on a known-bad answer cannot be trusted: every run in known-bad.yaml must be marked failed, so this run must exit 100.
+# Run it:  docker compose run --rm promptfoo eval -c evals/known-bad.promptfooconfig.yaml --no-cache --no-table -o evals/out/known-bad.json
+description: "known-bad: the grader on answers written for the purpose"
+prompts: ["{{ run | dump }}"]
+providers: [echo]                      # promptfoo's built-in provider that returns its prompt: no application, no model
+defaultTest:
+  assert:
+    - type: python
+      value: file://grader.py:get_assert
+tests: file://known-bad.yaml

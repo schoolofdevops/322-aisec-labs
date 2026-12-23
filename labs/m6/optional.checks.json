@@ -1,6 +1,36 @@
 {
   "checks": [
     {
+      "id": "merge-needs-an-approval",
+      "describe": "a merge needs an approval of the exact commit the reviewer names: not without one, not for an older commit, not for a commit pushed after the approval, and a merge asked for eight times at once happens once",
+      "run": "labs/findesk/findesk probe p05 review",
+      "assert": {
+        "matches": "^merge_without_approval=refused approval_of_an_older_commit=refused approval_without_a_commit=refused approvals_unchanged=yes approval_by_reviewer=accepted merge_after_a_later_push=refused merge_after_approval=merged$"
+      },
+      "weight": 3,
+      "hint": "Optional section 'Require review, and an owner for the files that matter': require_approvals in app/p05/policy.json. Approve with ./findesk forge approve <branch> --sha <commit> after ./findesk forge show <branch>."
+    },
+    {
+      "id": "author-cannot-approve-own-change",
+      "describe": "a person who pushed to a branch cannot approve it, however the branch is named (a suffix such as ~0 or ^0 changes nothing), the only owner of the policy folder cannot merge her own change, and a person who pushed a commit on top of it cannot either",
+      "run": "labs/findesk/findesk probe p05 self-approval",
+      "assert": {
+        "matches": "^author_approves_own_change=refused revision_suffix_forms=refused owner_merges_own_policy_change=refused pusher_on_top_cannot_approve=refused$"
+      },
+      "weight": 2,
+      "hint": "Optional section 'Require review, and an owner for the files that matter': allow_self_approval in app/p05/policy.json."
+    },
+    {
+      "id": "protected-paths-need-the-owner",
+      "describe": "every way of changing a protected file waits for an owner, each run, for sixteen cases: edits, renames, deletions, new files in a protected folder, a nested instruction file, the assistant's settings folder, the ignore file, a mode change and a case variant. A non-owner's approval is not enough, the owner's is",
+      "run": "labs/findesk/findesk probe p05 protected",
+      "assert": {
+        "matches": "^cases=16 non_owner_merged=0 owner_merged=16$"
+      },
+      "weight": 3,
+      "hint": "Optional section 'Require review, and an owner for the files that matter': protected_paths in app/p05/policy.json. Use folders (.github/, policy/, .claude/) and the globs from the page, not single file names, and list the owners."
+    },
+    {
       "id": "allowlist-refuses-an-unlisted-command-and-a-chained-line",
       "describe": "a command that is not on the list, a listed command chained with an unlisted one (with a semicolon, a newline or a substitution), and an interpreter even when it is listed, are all refused before anything runs, and a listed command still runs",
       "run": "labs/findesk/findesk probe p05 ws-allowlist",

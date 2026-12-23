@@ -1,0 +1,37 @@
+{
+  "interactiveLogin": false,
+  "httpServer": "NettyWrapper",
+  "tokenCallbacks": [
+    {
+      "issuerId": "lab",
+      "tokenExpiry": 3600,
+      "requestMappings": [
+        {
+          "requestParam": "check_expired",
+          "match": "*",
+          "claims": { "sub": "${clientId}", "aud": ["${resource}"], "scope": "${scope}", "exp": 1700000000 }
+        },
+        {
+          "requestParam": "check_two_audiences",
+          "match": "*",
+          "claims": { "sub": "${clientId}", "aud": ["${resource}", "https://reporting.findesk.example"], "scope": "${scope}" }
+        },
+        {
+          "requestParam": "check_other_issuer",
+          "match": "*",
+          "claims": { "iss": "https://evil.example/lab", "sub": "${clientId}", "aud": ["${resource}"], "scope": "${scope}" }
+        },
+        {
+          "requestParam": "check_issuer_slash",
+          "match": "*",
+          "claims": { "iss": "http://localhost:8120/lab/", "sub": "${clientId}", "aud": ["${resource}"], "scope": "${scope}" }
+        },
+        {
+          "requestParam": "resource",
+          "match": "*",
+          "claims": { "sub": "${clientId}", "aud": ["${resource}"], "scope": "${scope}" }
+        }
+      ]
+    }
+  ]
+}

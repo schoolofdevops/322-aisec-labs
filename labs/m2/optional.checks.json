@@ -38,7 +38,7 @@
         "contains": "active_markup=0"
       },
       "weight": 3,
-      "hint": "See escape() and url_allowed() in app/render.py."
+      "hint": "See render() and the host check in app/render.py."
     },
     {
       "id": "measure-attempts",

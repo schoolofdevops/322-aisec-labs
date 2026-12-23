@@ -234,5 +234,57 @@ expect "admission: another failure is an error, not a refusal" "privileged_pod=e
 world "$(pods "$PLAIN" | with_sidecar)"; rules "${W[@]}"
 expect "sidecar: the two containers of the API pod" "api_containers=app,shipper" "$(probe sidecar)"
 
+# --- lint-config and lint-manifests: the learner's kube-linter config, tried with a stand-in docker that answers from a rules file
+cat >"$TMP/docker" <<'STUB'
+#!/usr/bin/env bash
+args="$*"
+while IFS='|' read -r glob rc out; do
+  [ -n "$glob" ] || continue
+  # shellcheck disable=SC2254
+  case "$args" in $glob) printf '%b' "$out"; exit "$rc" ;; esac
+done <"$STUB_DOCKER_RULES"
+echo "stand-in docker: no rule for: $args" >&2; exit 99
+STUB
+chmod +x "$TMP/docker"
+export P12_DOCKER="$TMP/docker" STUB_DOCKER_RULES="$TMP/drules" P12_MANIFEST_DIR="$TMP/k8s"
+mkdir -p "$TMP/k8s/p12" "$TMP/k8s/p12-start"
+drules() { printf '%s\n' "$@" >"$TMP/drules"; }
+report() { jq -nc --args '{Reports: ($ARGS.positional | map({Check: .}))}' "$@"; }
+START_ALL="$(report run-as-non-root default-service-account non-isolated-pod no-read-only-root-fs)"
+rm -f "$TMP/k8s/p12/kube-linter.yaml"
+drules "*lint*|1|$START_ALL\n"
+expect "lint-config: no config file is reported, nothing is linted" \
+  "config=missing start_manifests_exit=untested reports_default-service-account=no reports_non-isolated-pod=no" "$(probe lint-config)"
+expect "lint-manifests: no config file is reported" "config=missing learner_manifests_exit=untested findings=untested" "$(probe lint-manifests)"
+printf 'checks:\n  include:\n    - default-service-account\n    - non-isolated-pod\n' >"$TMP/k8s/p12/kube-linter.yaml"
+expect "lint-config: the start manifests fail and both added checks are among the findings" \
+  "config=present start_manifests_exit=1 reports_default-service-account=yes reports_non-isolated-pod=yes" "$(probe lint-config)"
+drules "*lint*|1|$(report run-as-non-root default-service-account)\n"
+expect "lint-config: a config that does not turn on non-isolated-pod is reported" \
+  "config=present start_manifests_exit=1 reports_default-service-account=yes reports_non-isolated-pod=no" "$(probe lint-config)"
+drules "*lint*|0|$(report)\n"
+expect "lint-config: a config that lets the start manifests pass is reported" \
+  "config=present start_manifests_exit=0 reports_default-service-account=no reports_non-isolated-pod=no" "$(probe lint-config)"
+drules "*lint*|1|Error: invalid config\n"
+expect "lint-config: a linter that prints no report is an error, not a pass" \
+  "config=present start_manifests_exit=error reports_default-service-account=no reports_non-isolated-pod=no" "$(probe lint-config)"
+drules "*lint*|0|$(report)\n"
+expect "lint-manifests: no findings and exit 0" "config=present learner_manifests_exit=0 findings=0" "$(probe lint-manifests)"
+drules "*lint*|1|$(report non-isolated-pod run-as-non-root)\n"
+expect "lint-manifests: findings are counted and the exit code is shown" "config=present learner_manifests_exit=1 findings=2" "$(probe lint-manifests)"
+drules "*lint*|0|Warning: no valid objects found.\n"
+expect "lint-manifests: a folder the linter could not read (exit 0, no report) is an error, not a pass" "config=present learner_manifests_exit=error findings=error" "$(probe lint-manifests)"
+drules "*lint*|125|docker: Error response from daemon\n"
+expect "lint-manifests: a docker failure is an error, not a pass" "config=present learner_manifests_exit=error findings=error" "$(probe lint-manifests)"
+# a folder that the Docker VM does not see yet: the first run answers with the mount error and exit 127, the second one runs the linter
+printf '#!/usr/bin/env bash\nif [ ! -e "$STUB_N" ]; then : >"$STUB_N"; echo "docker: Error response from daemon: error while creating mount source path x: mkdir x: no such file or directory" >&2; exit 127; fi\necho "{\\"Reports\\":null}"\n' >"$TMP/lagdocker"; chmod +x "$TMP/lagdocker"
+rm -f "$TMP/n"; expect "lint-manifests: waits for a mount source the Docker VM does not see yet, then reports the linter's verdict" "config=present learner_manifests_exit=0 findings=0" "$(STUB_N="$TMP/n" P12_DOCKER="$TMP/lagdocker" bash "$HERE/checks/p12.sh" lint-manifests 2>/dev/null)"
+# the folders mounted: the learner's folder for lint-manifests, the start folder for lint-config, and no network
+printf '#!/usr/bin/env bash\necho "$*" >"$STUB_ARGS"; echo "{\\"Reports\\":null}"\n' >"$TMP/argdocker"; chmod +x "$TMP/argdocker"
+STUB_ARGS="$TMP/args" P12_DOCKER="$TMP/argdocker" bash "$HERE/checks/p12.sh" lint-manifests >/dev/null 2>&1
+expect "lint-manifests: the learner's folder is mounted, read-only, with no network" "yes" "$(grep -q -- "--network none -v $TMP/k8s/p12:/m:ro -v $TMP/k8s/p12/kube-linter.yaml:/kl.yaml:ro" "$TMP/args" && echo yes || echo no)"
+STUB_ARGS="$TMP/args" P12_DOCKER="$TMP/argdocker" bash "$HERE/checks/p12.sh" lint-config >/dev/null 2>&1
+expect "lint-config: the start folder is mounted with the learner's config" "yes" "$(grep -q -- "-v $TMP/k8s/p12-start:/m:ro -v $TMP/k8s/p12/kube-linter.yaml:/kl.yaml:ro" "$TMP/args" && echo yes || echo no)"
+
 echo; echo "probe tests: $pass passed, $fail failed"
 [ "$fail" = 0 ]

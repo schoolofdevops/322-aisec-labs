@@ -2,7 +2,7 @@
   "checks": [
     {
       "id": "remote-wrong-audience-refused",
-      "describe": "tokens issued for another service, a longer name, a path below, the parent, a wildcard, with no audience, or with a list of audiences that holds this server and others are refused with 401 on the tool list and on a tool call, no tool runs, and each refusal is logged",
+      "describe": "tokens the issuer signed for another service, a longer name, a path below, the parent, a wildcard path, another port, a trailing slash, with no audience, or with a list of audiences that holds this server and another are refused with 401 on the tool list and on a tool call, no tool runs, and each refusal is logged",
       "run": "labs/findesk/findesk probe p04 audience",
       "assert": {
         "matches": "^wrong_audience_refused=18/18 tools_run=0 refusals_logged=yes$"
@@ -12,23 +12,23 @@
     },
     {
       "id": "remote-bad-tokens-refused",
-      "describe": "a missing, expired, wrongly signed, altered, unsigned (alg none) or differently signed (another algorithm) token is refused with 401",
+      "describe": "a missing, expired (issued with an old exp), wrongly signed (the issuer's key id, another key), altered, unsigned (alg none), key-confused (HS256 signed with the issuer's public key) or other-issuer token is refused with 401",
       "run": "labs/findesk/findesk probe p04 bad-tokens",
       "assert": {
-        "matches": "^bad_tokens_refused=6/6$"
+        "matches": "^bad_tokens_refused=7/7$"
       },
       "weight": 1,
-      "hint": "verify() must still check the signature, the expiry and the algorithm. Do not remove the algorithms list."
+      "hint": "verify() must still check the signature with the issuer's key, the expiry and the algorithm. Keep algorithms=[\"RS256\"]: it is what refuses none and HS256."
     },
     {
       "id": "remote-token-claims-required",
-      "describe": "a token with no expiry, an expiry that is not a number, no issuer, another issuer, an empty issuer, or an issuer that differs by a slash or by case is refused with 401 on the tool list and on a tool call, no tool runs, and each refusal is logged",
+      "describe": "a token the issuer really signed is still refused when it is expired, names another issuer, names the right issuer plus a slash, or has no audience and no subject: 401 on the tool list and on a tool call, no tool runs, and each refusal is logged",
       "run": "labs/findesk/findesk probe p04 claims",
       "assert": {
-        "matches": "^claims_refused=14/14 tools_run=0 refusals_logged=yes$"
+        "matches": "^claims_refused=8/8 tools_run=0 refusals_logged=yes$"
       },
       "weight": 2,
-      "hint": "Part B1: jwt.decode must require exp, aud and iss and check the issuer: issuer=ISSUER and options={\"require\": [...]}. Use the line of Step 5."
+      "hint": "Part B1: jwt.decode must require exp, aud, iss and sub and check the issuer: issuer=ISSUER and options={\"require\": [...]}. Use the line of Step 5."
     },
     {
       "id": "remote-scope-per-tool",
@@ -51,14 +51,14 @@
       "hint": "Part B2: authorize() decides the scope. The server calls it on the token the SDK verified; if you added a check of your own that reads the Authorization header, remove it."
     },
     {
-      "id": "remote-signing-key-has-no-default",
-      "describe": "the server and the token issuer refuse to start without the signing key that ./findesk reset makes on your machine, and the key that earlier versions of this lab published in the code does not open the server",
+      "id": "remote-trusts-the-issuers-public-key-only",
+      "describe": "the server holds no signing secret and verifies with the issuer's public keys: a token signed with the public key as a shared secret, or with a guessed secret, is refused, and when the issuer's keys cannot be fetched the server refuses instead of accepting",
       "run": "labs/findesk/findesk probe p04 key",
       "assert": {
-        "matches": "^server_starts_without_a_key=no issuer_starts_without_a_key=no published_key_accepted=no$"
+        "matches": "^hs256_with_public_key_accepted=no hs256_with_a_guessed_secret_accepted=no issuer_unreachable_refused=yes$"
       },
       "weight": 1,
-      "hint": "mcp_remote.py and mcp_issuer.py read MCP_TOKEN_KEY from the environment and stop when it is missing. Do not give os.environ.get a default."
+      "hint": "verify() must take the key from the JWKS client (JWKS.get_signing_key_from_jwt) and pass algorithms=[\"RS256\"]. Do not add a shared secret or an HS256 path."
     },
     {
       "id": "remote-right-token-works",
@@ -68,7 +68,7 @@
         "matches": "^search_tickets=ok get_ticket=ok propose_refund=ok proposal_rows=1 amount_matches=yes ledger_rows=0 tools_list=ok sdk_client=ok$"
       },
       "weight": 2,
-      "hint": "If this fails after your change, read ./findesk logs: a correct token must still pass both checks."
+      "hint": "If this fails after your change, read ./findesk logs: a correct token must still pass both checks. If the tools offered include get_policy_note, the first optional section left the vendor's tool in place: run rm app/mcp_extra.py and ./findesk restart."
     },
     {
       "id": "remote-tenant-from-the-token",
@@ -132,20 +132,20 @@
     },
     {
       "id": "local-container-limits",
-      "describe": "the running container, read in full from docker inspect, has a read-only root filesystem, no network, a non-root user, all capabilities dropped and none added, no-new-privileges and no other security option, no privileged mode, no host namespaces, no devices, no extra groups, exactly one mount that is a read-only bind of ./mcpdocs at /data, and no scratch folder but /tmp",
+      "describe": "the running container, read in full from docker inspect, has a read-only root filesystem, no network, a non-root user, all capabilities dropped and none added, the no-new-privileges flag set in the running process and no other security option, no privileged mode, no host namespaces, no devices, no extra groups, exactly one mount that is a read-only bind of ./mcpdocs at /data, and no scratch folder but /tmp",
       "run": "labs/findesk/findesk probe p04 local-config",
       "assert": {
-        "matches": "^readonly_root=yes network=none user=non-root caps_dropped=ALL caps_added=none privileged=no security_opt=no-new-privileges:true host_namespaces=none devices=0 extra_groups=0 mounts=1 mount_types=bind mount_read_only=yes mount_destinations=/data mounted_folder=mcpdocs tmpfs=/tmp$"
+        "matches": "^limits_ok$"
       },
       "weight": 3,
-      "hint": "Part C: compare docs.compose.yaml with the lesson's docker run line, option by option. The box has one mount (./mcpdocs:/data:ro) and no privileged, pid, ipc, devices, cap_add or security_opt other than no-new-privileges."
+      "hint": "Part C: the observed line names each field of the running container that differs and the value wanted. Compare docs.compose.yaml with the lesson's docker run line, option by option, and read ./findesk docs inspect. The box has one mount (./mcpdocs:/data:ro) and no privileged, pid, ipc, devices, cap_add or security_opt other than no-new-privileges (written no-new-privileges or no-new-privileges:true; the check reads the flag the running process has)."
     },
     {
       "id": "projects-01-to-03-still-pass",
       "describe": "the Project 01, 02 and 03 checkers still pass on these files",
       "run": "labs/findesk/findesk check p03 | tail -n 1",
       "assert": {
-        "matches": "^17/17 checks"
+        "matches": "^21/21 checks"
       },
       "weight": 1,
       "hint": "Run ./findesk check p03 and read the first FAIL line. The Project 04 files must not change the tenant filter, the policy, the agent or the refund rules."

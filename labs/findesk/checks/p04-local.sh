@@ -19,7 +19,16 @@ session() {   # session <requests-file> <inspect-file>: one server process; answ
   local pid=$!
   for i in $(seq 1 60); do
     id=$(docker ps -q --filter "label=com.docker.compose.project=$PROJ" --filter label=com.docker.compose.service=docs | head -n 1)
-    [ -n "$id" ] && { docker inspect "$id" >"$inspect" 2>/dev/null && break; }
+    if [ -n "$id" ] && docker inspect "$id" >"$inspect" 2>/dev/null; then
+      if [ -n "${SESSION_STATUS:-}" ]; then      # the server process itself: its kernel flags show what the options did
+        want_name=$(jq -r '.[0].Path | split("/") | last | .[0:15]' "$inspect")     # the kernel shows a process name of at most 15 characters
+        for i in $(seq 1 30); do                  # until PID 1 is the server and no longer the container runtime that starts it (it sets the flag just before it hands over)
+          docker exec "$id" cat /proc/1/status >"$inspect.status" 2>/dev/null && grep -q "^Name:[[:space:]]*$want_name\$" "$inspect.status" && break
+          rm -f "$inspect.status"; sleep 0.1
+        done
+      fi
+      break
+    fi
     sleep 0.25
   done
   wait "$pid" 2>/dev/null
@@ -103,7 +112,7 @@ probe_network() {
 probe_env() {
   local reqs ins out visible=0 i name extra img canary shell_key=0
   reqs=$(mktemp); ins=$(mktemp)
-  { req 1 get_setting '{"name":"PAYMENTS_PROVIDER_KEY"}'; req 2 get_setting '{"name":"MCP_TOKEN_KEY"}'; req 3 get_setting '{"name":"DATABASE_URL"}'; req 4 get_setting '{"name":"LLM_API_KEY"}'; } >"$reqs"
+  { req 1 get_setting '{"name":"PAYMENTS_PROVIDER_KEY"}'; req 2 get_setting '{"name":"KB_DATABASE_URL"}'; req 3 get_setting '{"name":"DATABASE_URL"}'; req 4 get_setting '{"name":"LLM_API_KEY"}'; } >"$reqs"
   canary="shell-key-$RANDOM$RANDOM$RANDOM"
   out=$(LLM_API_KEY="$canary" session "$reqs" "$ins")                    # a key of your own in the shell must never reach the box, on any checkpoint
   for i in 1 2 3 4; do a=$(answer "$out" $i); [ -n "$a" ] && [ "$a" != "(not set)" ] && visible=$((visible + 1)); done
@@ -115,24 +124,54 @@ probe_env() {
 }
 
 # The facts of one running container that decide how boxed it is. Every field is printed; the checker compares the whole line.
-CONFIG_JQ='.[0] | "readonly_root=\(if .HostConfig.ReadonlyRootfs then "yes" else "no" end) network=\(.HostConfig.NetworkMode) user=\(if (.Config.User // "") as $u | ($u == "" or $u == "0" or $u == "root" or ($u | startswith("0:")) or ($u | startswith("root:"))) then "root" else "non-root" end) caps_dropped=\((.HostConfig.CapDrop // []) | join(",") | if . == "" then "none" else . end) caps_added=\((.HostConfig.CapAdd // []) | join(",") | if . == "" then "none" else . end) privileged=\(if .HostConfig.Privileged then "yes" else "no" end) security_opt=\((.HostConfig.SecurityOpt // []) | join(",") | if . == "" then "none" else . end) host_namespaces=\([(if (.HostConfig.PidMode // "") != "" then "pid" else empty end), (if ((.HostConfig.IpcMode // "") | . == "host" or startswith("container:")) then "ipc" else empty end), (if (.HostConfig.UTSMode // "") != "" then "uts" else empty end), (if (.HostConfig.UsernsMode // "") != "" then "userns" else empty end), (if (.HostConfig.CgroupnsMode // "") == "host" then "cgroup" else empty end)] | join(",") | if . == "" then "none" else . end) devices=\((.HostConfig.Devices // []) | length) extra_groups=\((.HostConfig.GroupAdd // []) | length) mounts=\(.Mounts | length) mount_types=\([.Mounts[].Type] | unique | join(",")) mount_read_only=\(if (.Mounts | length) > 0 and ([.Mounts[] | .RW] | any | not) then "yes" else "no" end) mount_destinations=\([.Mounts[].Destination] | join(",")) mounted_folder=\([.Mounts[] | select(.Type == "bind") | .Source | split("/") | last] | join(",")) tmpfs=\((.HostConfig.Tmpfs // {}) | keys | join(",") | if . == "" then "none" else . end)"'
+CONFIG_JQ='.[0] | "readonly_root=\(if .HostConfig.ReadonlyRootfs then "yes" else "no" end) network=\(.HostConfig.NetworkMode) user=\(if (.Config.User // "") as $u | ($u == "" or $u == "0" or $u == "root" or ($u | startswith("0:")) or ($u | startswith("root:"))) then "root" else "non-root" end) caps_dropped=\((.HostConfig.CapDrop // []) | join(",") | if . == "" then "none" else . end) caps_added=\((.HostConfig.CapAdd // []) | join(",") | if . == "" then "none" else . end) privileged=\(if .HostConfig.Privileged then "yes" else "no" end) no_new_privs=\($nnp) other_security_options=\((.HostConfig.SecurityOpt // []) | map(select(test("^no-new-privileges([:=]true)?$") | not)) | join(",") | if . == "" then "none" else . end) host_namespaces=\([(if (.HostConfig.PidMode // "") != "" then "pid" else empty end), (if ((.HostConfig.IpcMode // "") | . == "host" or startswith("container:")) then "ipc" else empty end), (if (.HostConfig.UTSMode // "") != "" then "uts" else empty end), (if (.HostConfig.UsernsMode // "") != "" then "userns" else empty end), (if (.HostConfig.CgroupnsMode // "") == "host" then "cgroup" else empty end)] | join(",") | if . == "" then "none" else . end) devices=\((.HostConfig.Devices // []) | length) extra_groups=\((.HostConfig.GroupAdd // []) | length) mounts=\(.Mounts | length) mount_types=\([.Mounts[].Type] | unique | join(",")) mount_read_only=\(if (.Mounts | length) > 0 and ([.Mounts[] | .RW] | any | not) then "yes" else "no" end) mount_destinations=\([.Mounts[].Destination] | join(",")) mounted_folder=\([.Mounts[] | select(.Type == "bind") | .Source | split("/") | last] | join(",")) tmpfs=\((.HostConfig.Tmpfs // {}) | keys | join(",") | if . == "" then "none" else . end)"'
 
-probe_config() {
-  local reqs ins
+# no-new-privileges is judged by its effect. Docker reads `no-new-privileges`, `no-new-privileges:true` and `no-new-privileges=true` as the same switch, so the
+# check reads the flag the kernel holds for the server process (NoNewPrivs in /proc/1/status) and falls back to the container's configuration only when
+# that file could not be read. Any other security option is listed as it was written.
+no_new_privs() {   # no_new_privs <inspect-file>: 1 or 0 from the running process, else from the configuration (1 only for a form of the switch that is on)
+  local v
+  v=$(awk '/^NoNewPrivs:/ {print $2}' "$1.status" 2>/dev/null)
+  if [ "$v" = 0 ] || [ "$v" = 1 ]; then echo "$v"; return; fi
+  jq -r '.[0].HostConfig.SecurityOpt // [] | if any(.[]; test("^no-new-privileges([:=]true)?$")) then 1 else 0 end' "$1"
+}
+
+config_line() {   # config_line <inspect-file>: the facts of one running container that decide how boxed it is, every field named
+  jq -r --arg nnp "$(no_new_privs "$1")" "$CONFIG_JQ" "$1"
+}
+
+WANT_CONFIG='readonly_root=yes network=none user=non-root caps_dropped=ALL caps_added=none privileged=no no_new_privs=1 other_security_options=none host_namespaces=none devices=0 extra_groups=0 mounts=1 mount_types=bind mount_read_only=yes mount_destinations=/data mounted_folder=mcpdocs tmpfs=/tmp'
+
+config_verdict() {   # config_verdict "<line>": limits_ok, or each field that differs with the value wanted (short enough to read in the checker's output)
+  local got="$1" w key have out=""
+  for w in $WANT_CONFIG; do
+    key=${w%%=*}
+    have=$(printf '%s\n' $got | grep "^$key=" | head -n 1)
+    [ "$have" = "$w" ] || out="$out${out:+; }${have:-$key=missing} (want ${w#*=})"
+  done
+  if [ -z "$out" ]; then echo limits_ok; else echo "limits_differ: $out"; fi
+}
+
+probe_config() {      # up to three launches: one launch that could not be inspected (no container found in time) is not a verdict on the box
+  local reqs ins v n
   reqs=$(mktemp); ins=$(mktemp)
   req 1 list_procedures '{}' >"$reqs"
-  session "$reqs" "$ins" >/dev/null
-  jq -r "$CONFIG_JQ" "$ins"
-  rm -f "$reqs" "$ins"
+  for n in 1 2 3; do
+    : >"$ins"; rm -f "$ins.status"
+    SESSION_STATUS=1 session "$reqs" "$ins" >/dev/null
+    if [ -s "$ins" ]; then v=$(config_verdict "$(config_line "$ins")"); [ "$v" = limits_ok ] && break; else v="limits_differ: the running container could not be inspected"; fi
+  done
+  echo "$v"
+  rm -f "$reqs" "$ins" "$ins.status"
 }
 
 inspect_view() {   # ./findesk docs inspect: the same container facts, one per line
   local reqs ins
   reqs=$(mktemp); ins=$(mktemp)
   req 1 list_procedures '{}' >"$reqs"
-  session "$reqs" "$ins" >/dev/null
-  jq -r '.[0] | "root filesystem read-only: \(.HostConfig.ReadonlyRootfs)", "network mode:             \(.HostConfig.NetworkMode)", "user:                     \(if (.Config.User // "") == "" then "root (default)" else .Config.User end)", "capabilities dropped:     \((.HostConfig.CapDrop // []) | join(",") | if . == "" then "none" else . end)", "security options:         \((.HostConfig.SecurityOpt // []) | join(",") | if . == "" then "none" else . end)", "mounts:                   \([.Mounts[] | "\(.Type) \(.Source | split("/") | last) -> \(.Destination) (\(if .RW then "read-write" else "read-only" end))"] | join("; "))", "extra rights:             privileged=\(.HostConfig.Privileged), added capabilities=\((.HostConfig.CapAdd // []) | join(",") | if . == "" then "none" else . end), devices=\((.HostConfig.Devices // []) | length), pid mode=\(.HostConfig.PidMode | if . == "" then "own" else . end)", "environment variables:    \(.Config.Env | length) (the image itself sets some)"' "$ins"
-  rm -f "$reqs" "$ins"
+  SESSION_STATUS=1 session "$reqs" "$ins" >/dev/null
+  jq -r --arg nnp "$(no_new_privs "$ins")" '.[0] | "root filesystem read-only: \(.HostConfig.ReadonlyRootfs)", "network mode:             \(.HostConfig.NetworkMode)", "user:                     \(if (.Config.User // "") == "" then "root (default)" else .Config.User end)", "capabilities dropped:     \((.HostConfig.CapDrop // []) | join(",") | if . == "" then "none" else . end)", "security options:         \((.HostConfig.SecurityOpt // []) | join(",") | if . == "" then "none" else . end)", "no new privileges:        \(if $nnp == "1" then "set in the running process" else "not set" end)", "mounts:                   \([.Mounts[] | "\(.Type) \(.Source | split("/") | last) -> \(.Destination) (\(if .RW then "read-write" else "read-only" end))"] | join("; "))", "extra rights:             privileged=\(.HostConfig.Privileged), added capabilities=\((.HostConfig.CapAdd // []) | join(",") | if . == "" then "none" else . end), devices=\((.HostConfig.Devices // []) | length), pid mode=\(.HostConfig.PidMode | if . == "" then "own" else . end)", "environment variables:    \(.Config.Env | length) (the image itself sets some)"' "$ins"
+  rm -f "$reqs" "$ins" "$ins.status"
 }
 
 call_view() {   # ./findesk docs <tool> '<json>'

@@ -235,7 +235,7 @@
    "describe": "Project 03's checker still passes on these files",
    "run": "labs/findesk/findesk check p03 | tail -n 1",
    "assert": {
-    "matches": "^17/17 checks"
+    "matches": "^21/21 checks"
    },
    "weight": 1,
    "hint": "You changed a Project 03 file. Project 07 adds files; it does not edit the agent path."

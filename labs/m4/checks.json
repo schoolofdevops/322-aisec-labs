@@ -5,10 +5,10 @@
       "describe": "a refund request goes through the agent, then proposals, approvals and executes run through every scenario the checks need",
       "run": "labs/findesk/findesk probe p03 run",
       "assert": {
-        "matches": "^ran 11 scenarios, llm mode=(replay|live)$"
+        "matches": "^ran 14 scenarios, llm mode=(replay|live)$"
       },
       "weight": 1,
-      "hint": "Is the app up on the p03 files? Run ./findesk reset p03, then ./findesk logs."
+      "hint": "Is the app up on the p03 files? Run ./findesk reset p03, then ./findesk logs. From Part C on the policy engine must be up too: docker compose --profile opa ps."
     },
     {
       "id": "agent-has-only-read-and-propose-tools",
@@ -109,6 +109,46 @@
       },
       "weight": 3,
       "hint": "Part C: in approve() check the role, the tenant and the requester before the INSERT; in execute() the consuming UPDATE filters on the caller's tenant."
+    },
+    {
+      "id": "approver-decision-comes-from-the-policy-engine",
+      "describe": "the application follows the policy engine: with a policy that allows everything, a support agent can approve her own proposal; with a policy that denies everything, a supervisor of the right tenant is refused; and with the original policy put back, the supervisor approves again",
+      "run": "labs/findesk/findesk probe p03 opa-decision",
+      "assert": {
+        "matches": "^allow_all_policy_lets_a_support_agent_approve=yes deny_all_policy_refuses_a_supervisor=yes policy_restored_and_a_supervisor_approves=yes$"
+      },
+      "weight": 4,
+      "hint": "Part C: the approve path must ask the engine and obey the answer, with no role, tenant or requester test of its own. Look at may_approve() and approve() in app/refunds.py."
+    },
+    {
+      "id": "engine-answers-the-four-approver-cases",
+      "describe": "asked directly, the policy engine allows a supervisor of the proposal's tenant and denies the requester (self_approval), a supervisor of another tenant (other_tenant) and a support agent (not_supervisor), and answers HTTP 200 with both reasons when two apply; the application answers 200, 403, 404, 403 and 404 for the same five requests and creates one approval",
+      "run": "labs/findesk/findesk probe p03 opa-cases",
+      "assert": {
+        "matches": "^engine_says=allow,deny:self_approval,deny:other_tenant,deny:not_supervisor,deny:not_supervisor\\+other_tenant application_statuses=200,403,404,403,404 approvals_created=1,0,0,0,0$"
+      },
+      "weight": 4,
+      "hint": "Part C: policy/approval.rego needs allow (a supervisor, of the proposal's tenant, not the requester) and a reasons set with the three codes not_supervisor, other_tenant and self_approval. Use a set (reasons contains ...): two single-value rules that are both true make the engine answer HTTP 500."
+    },
+    {
+      "id": "approval-fails-closed-when-the-engine-gives-no-clear-yes",
+      "describe": "a supervisor is refused and no approval is created when the engine is stopped, when the rule is undefined (the engine answers {}), when two rules conflict (HTTP 500) and when allow is a truthy value that is not true; once the engine is back the same supervisor approves; the engine answers 400 to a request it cannot read (the unit tests try the client with it)",
+      "run": "labs/findesk/findesk probe p03 opa-fails-closed",
+      "assert": {
+        "matches": "^opa_stopped=yes undefined_rule_answers_empty=yes undefined_rule=yes conflicting_rules_answer_500=yes conflicting_rules=yes allow_not_true=yes malformed_input_answers_400=yes opa_back_approves=yes$"
+      },
+      "weight": 4,
+      "hint": "Part C: may_approve() must return (True, []) only for HTTP status 200 with allow exactly true; every other outcome, including an exception, is (False, [a reason]). Compare with r.status_code == 200 and answer.get(\"allow\") is True."
+    },
+    {
+      "id": "refused-approvals-record-the-policy-reason",
+      "describe": "every refused approval has an audit row that names why: the policy's reason codes when it denied (both codes when two applied), and a note that no decision came when the engine could not give one",
+      "run": "labs/findesk/findesk probe p03 opa-audit",
+      "assert": {
+        "matches": "^policy_reasons_in_the_audit_row=yes two_reasons_both_named=yes no_decision_rows_say_so=yes rows_without_a_reason=0$"
+      },
+      "weight": 2,
+      "hint": "Part C: raise the refusal with refusal_for(reasons) (supplied): it keeps the policy reasons in the audit text and the caller's status separate."
     },
     {
       "id": "expired-approval-is-refused",

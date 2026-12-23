@@ -8,7 +8,7 @@ metadata:
 spec:
   template:
     spec:
-      # Step 7, first edit: add the pod-level securityContext here, indented 6 spaces like this comment
+      # Step 9, first edit: add the pod-level securityContext here, indented 6 spaces like this comment
       containers:
         - name: app
-          # Step 7, second edit: add the container-level securityContext and the resources here, indented 10 spaces like this comment
+          # Step 9, second edit: add the container-level securityContext and the resources here, indented 10 spaces like this comment

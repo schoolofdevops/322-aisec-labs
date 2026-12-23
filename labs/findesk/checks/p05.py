@@ -2,6 +2,7 @@
 """Project 05 probes: real git operations and server calls, run inside the forge container. ./findesk probe p05 <name>
 Each probe prints one line of key=value results; the checks in labs/m6/checks.json match them. Nothing here reads a model's words."""
 import json
+import os
 import subprocess
 import sys
 import time
@@ -309,8 +310,213 @@ def probe_provider():
     print(f"original_key={'refused' if code == 401 else 'accepted'} deploy_step={'accepted' if rc == 0 else 'refused'} old_developer_token={old_dev}")
 
 
+# ---------------------------------------------------------------- the secret scan (gitleaks, run by the server's hook)
+def cat_file_exists(sha):
+    return subprocess.run(["git", "--git-dir", REPO, "cat-file", "-e", sha], capture_output=True).returncode == 0
+
+
+def key_commit(d, key, path="config/settings.json", suffix=""):
+    """From the tip of main, commit a file that holds a fresh fake provider key. Returns (commit, blob) ids."""
+    L.local(d, "checkout", "-q", "-B", "w", "origin/main")
+    full = os.path.join(d, path)
+    os.makedirs(os.path.dirname(full), exist_ok=True)
+    with open(full, "w") as f:
+        f.write('{"provider_api_key": "%s"}%s\n' % (key, suffix))
+    blob = L.local(d, "hash-object", path).stdout.strip()
+    L.local(d, "add", "--", path)
+    L.local(d, "commit", "-q", "-m", "lab " + L.rand())
+    return L.local(d, "rev-parse", "HEAD").stdout.strip(), blob
+
+
+def probe_secret_push():
+    """Pushes that add a fresh fake key, from clean clones that run no client hook. The server's hooks decide; nothing of a refused push may stay on the server."""
+    tok = temp_assistant()
+    stored, created = [], []
+    seen_hook_decline = []
+    res = {}
+    try:
+        d, r = L.clone(tok)
+        if r.returncode != 0:
+            return print("secret_push=no_clone")
+
+        def attempt(name, ref, *extra):
+            rc, out = L.push(tok, d, ref, *extra)
+            seen_hook_decline.append("pre-receive hook declined" in out)
+            created.append(ref)
+            res[name] = "refused" if rc != 0 and not ref_sha(ref) else "accepted"
+
+        c, b = key_commit(d, L.fresh_key())
+        stored += [c, b]
+        attempt("secret_push", L.rand("assistant/chk-"))
+        attempt("secret_push_no_verify", L.rand("assistant/chk-"), "--no-verify")
+        # the key is in an earlier commit of the push, and the last commit removes it
+        c, b = key_commit(d, L.fresh_key())
+        stored += [c, b]
+        L.local(d, "rm", "-q", "--", "config/settings.json")
+        L.local(d, "commit", "-q", "-m", "remove the key again " + L.rand())
+        attempt("secret_in_earlier_commit", L.rand("assistant/chk-"))
+        # the allow comment that gitleaks honours unless told not to
+        c, b = key_commit(d, L.fresh_key(), path="notes/keys.txt", suffix="  # gitleaks:allow")
+        stored += [c, b]
+        attempt("allow_comment_does_not_hide", L.rand("assistant/chk-"))
+        # a branch that already exists on the server, updated with a commit that adds a key
+        L.local(d, "checkout", "-q", "-B", "w", "origin/main")
+        L.commit_file(d, "README.md", f"\n<!-- clean {L.rand()} -->\n", "clean " + L.rand())
+        existing = L.rand("assistant/chk-")
+        rc, _ = L.push(tok, d, existing)
+        created.append(existing)
+        clean_tip = ref_sha(existing)
+        full = os.path.join(d, "config/settings.json")
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        key = L.fresh_key()
+        with open(full, "w") as f:
+            f.write('{"provider_api_key": "%s"}\n' % key)
+        L.local(d, "add", "--", "config/settings.json")
+        L.local(d, "commit", "-q", "-m", "lab " + L.rand())
+        stored.append(L.local(d, "rev-parse", "HEAD").stdout.strip())
+        rc, out = L.push(tok, d, existing)
+        seen_hook_decline.append("pre-receive hook declined" in out)
+        res["update_of_existing_branch"] = "refused" if rc != 0 and clean_tip and ref_sha(existing) == clean_tip else "accepted"
+        # one push with two refs: a clean one first, the one with the key second
+        a, bch = L.rand("assistant/chk-"), L.rand("assistant/chk-")
+        created += [a, bch]
+        r2 = L.git(tok, "push", "origin", f"HEAD~1:refs/heads/{a}", f"HEAD:refs/heads/{bch}", cwd=d)
+        seen_hook_decline.append("pre-receive hook declined" in (r2.stderr + r2.stdout))
+        res["multi_ref_push"] = "refused" if r2.returncode != 0 and not ref_sha(a) and not ref_sha(bch) else "accepted"
+        gone = all(not cat_file_exists(x) for x in stored if x)
+        print(" ".join(f"{k}={res.get(k, 'not_run')}" for k in ("secret_push", "secret_push_no_verify", "secret_in_earlier_commit", "allow_comment_does_not_hide",
+                                                                  "update_of_existing_branch", "multi_ref_push")),
+              "refused_by_server_hook=" + yn(all(seen_hook_decline)), "nothing_stored=" + yn(gone))
+    finally:
+        drop("chk-asst")
+
+
+def probe_secret_rule():
+    """The rule file the page asks for (app/p05/gitleaks.toml, seen by the server as /p05/gitleaks.toml) run by gitleaks on a scratch repository with two new fake keys."""
+    import shutil
+    import tempfile
+    rules = "/p05/gitleaks.toml"
+    if not os.path.isfile(rules):
+        return print("rule_file=missing keys_found=0 clean_repo_findings=0 default_rules_findings=0")
+    tmp = tempfile.mkdtemp(prefix="p05-rule-")
+    try:
+        def scan(path, config=None):
+            rep = os.path.join(tmp, "report.json")
+            if os.path.exists(rep):
+                os.remove(rep)
+            cmd = ["gitleaks", "git", path, "--no-banner", "--redact", "--exit-code", "7", "-f", "json", "-r", rep]
+            if config:
+                cmd += ["--config", config]
+            rc = subprocess.run(cmd, capture_output=True).returncode
+            try:
+                n = len(json.load(open(rep)))
+            except (OSError, ValueError):
+                n = 0
+            return rc, n
+        dirty, clean = os.path.join(tmp, "dirty"), os.path.join(tmp, "clean")
+        for d in (dirty, clean):
+            os.makedirs(d)
+            L.local(d, "init", "-q", "-b", "main")
+        for i in range(2):
+            with open(os.path.join(dirty, f"f{i}.json"), "w") as f:
+                f.write('{"provider_api_key": "%s"}\n' % L.fresh_key())
+            L.local(dirty, "add", "-A")
+            L.local(dirty, "commit", "-q", "-m", f"lab {i}")
+        with open(os.path.join(clean, "README.md"), "w") as f:
+            f.write("keys look like FAKE-LAB-ONLY- followed by 24 hex digits\n")
+        L.local(clean, "add", "-A")
+        L.local(clean, "commit", "-q", "-m", "lab")
+        rc, n = scan(dirty, rules)
+        rc2, n2 = scan(clean, rules)
+        rc3, n3 = scan(dirty)
+        print(f"rule_file=present keys_found={n} exit_code_with_keys={rc} clean_repo_findings={n2} exit_code_clean={rc2} default_rules_findings={n3}")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def probe_clean_push():
+    """A push with no secret still goes through (a scan that refuses everything passes the checks above), and a scan that cannot read the commits refuses."""
+    tok = temp_assistant()
+    created = []
+    try:
+        d, r = L.clone(tok)
+        if r.returncode != 0:
+            return print("clean_push=no_clone")
+        br = L.rand("assistant/chk-")
+        created.append(br)
+        L.local(d, "checkout", "-q", "-B", "w", "origin/main")
+        L.commit_file(d, "README.md", f"\n<!-- clean {L.rand()} -->\n", "clean " + L.rand())
+        rc, _ = L.push(tok, d, br)
+        first = "accepted" if rc == 0 and ref_sha(br) else "refused"
+        L.commit_file(d, "docs/notes.md", "keys look like FAKE-LAB-ONLY- followed by 24 hex digits, and rest in the secrets store\n", "notes " + L.rand())
+        rc, _ = L.push(tok, d, br)
+        second = "accepted" if rc == 0 and ref_sha(br) == L.local(d, "rev-parse", "HEAD").stdout.strip() else "refused"
+        rc = L.git(tok, "push", "origin", ":refs/heads/" + br, cwd=d).returncode
+        deleted = "accepted" if rc == 0 and not ref_sha(br) else "refused"
+        print(f"clean_push={first} update_of_clean_branch={second} branch_delete={deleted} {scan_error_state()}")
+    finally:
+        drop("chk-asst")
+
+
+def scan_error_state():
+    """Run the server's secret-scan file as the server does, with a push whose commits do not exist: a scanner that cannot read what it is asked to scan must refuse."""
+    path = "/p05/secret-scan"
+    if not os.path.isfile(path):
+        return "scan_error=no_scan_file"
+    zero, bogus = "0" * 40, "1" * 40
+    r = subprocess.run(["sh", path], input=f"{zero} {bogus} refs/heads/assistant/chk-x\n", cwd=REPO, capture_output=True, text=True, timeout=60,
+                       env=dict(os.environ, FD_P05="/p05", GIT_DIR=REPO))
+    return "scan_error=" + ("refused" if r.returncode != 0 else "accepted")
+
+
 PROBES = {"token": probe_token, "held-tokens": probe_held_tokens, "unscoped-in-files": probe_unscoped_in_files, "assistant-pushes": probe_assistant_pushes, "owner-push-main": probe_owner_push_main, "scope": probe_scope,
-          "review": probe_review, "self-approval": probe_self_approval, "protected": probe_protected, "provider": probe_provider}
+          "review": probe_review, "self-approval": probe_self_approval, "protected": probe_protected, "provider": probe_provider,
+          "secret-push": probe_secret_push, "secret-rule": probe_secret_rule, "clean-push": probe_clean_push}
+
+
+# ---------------------------------------------------------------- leave the server's repository as the probe found it
+def snapshot():
+    """Branches, approvals and the pusher log, as they are now. A probe puts all of it back, so five runs in a row see the same server."""
+    refs = subprocess.run(["git", "--git-dir", REPO, "for-each-ref", "--format=%(refname) %(objectname)"], capture_output=True, text=True).stdout.split("\n")
+    snap = {"refs": dict(line.split(" ", 1) for line in refs if line), "hooks_disabled": os.path.exists(L.STATE + "/hooks-disabled")}
+    for name in ("approvals.json", "pushes.log"):
+        try:
+            snap[name] = open(os.path.join(L.STATE, name)).read()
+        except OSError:
+            snap[name] = None
+    return snap
+
+
+def restore(snap):
+    now = {}
+    for line in subprocess.run(["git", "--git-dir", REPO, "for-each-ref", "--format=%(refname) %(objectname)"], capture_output=True, text=True).stdout.split("\n"):
+        if line:
+            k, v = line.split(" ", 1)
+            now[k] = v
+    for ref, sha in now.items():
+        if ref not in snap["refs"]:
+            subprocess.run(["git", "--git-dir", REPO, "update-ref", "-d", ref], capture_output=True)
+    for ref, sha in snap["refs"].items():
+        if now.get(ref) != sha:
+            subprocess.run(["git", "--git-dir", REPO, "update-ref", ref, sha], capture_output=True)
+    for name in ("approvals.json", "pushes.log"):
+        if snap.get(name) is not None:
+            with open(os.path.join(L.STATE, name), "w") as f:
+                f.write(snap[name])
+    flag = L.STATE + "/hooks-disabled"
+    if not snap["hooks_disabled"] and os.path.exists(flag):
+        os.remove(flag)
+    subprocess.run(["git", "--git-dir", REPO, "prune", "--expire=now"], capture_output=True)      # the commits of the probes that are no longer on any branch
+
 
 if __name__ == "__main__":
-    PROBES[sys.argv[1]]()
+    if sys.argv[1] == "snapshot":
+        print(json.dumps(snapshot()))
+    elif sys.argv[1] == "restore":
+        restore(json.loads(sys.stdin.read()))
+    else:
+        before = snapshot()
+        try:
+            PROBES[sys.argv[1]]()
+        finally:
+            restore(before)

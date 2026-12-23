@@ -1,0 +1,5 @@
+{
+  "search":     {"models": ["small"],          "max_budget": 50000, "soft_budget": 40000, "budget_duration": "1d"},
+  "summarizer": {"models": ["small"],          "max_budget": 30000, "soft_budget": 24000, "budget_duration": "1d"},
+  "reports":    {"models": ["small", "large"], "max_budget": 20000, "soft_budget": 16000, "budget_duration": "1d"}
+}

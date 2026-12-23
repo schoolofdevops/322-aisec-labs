@@ -51,11 +51,11 @@ def test_a_payout_the_ledger_refuses_leaves_the_approval_unused():
 
 def test_the_status_tool_needs_a_role_a_supervisor_for_approved_and_leaves_a_row_each_time():
     import claims_tools
-    import mcp_issuer
+    import mcp_idp
     scope = claims_tools.SCOPES["set_claim_status"]
     with chk.Claim(status="rejected") as c:
         def call(user, status):
-            token = mcp_issuer.mint(chk.AUD, scope, user)
+            token = mcp_idp.mint(chk.AUD, scope, user)
             return chk.http("POST", "/claims/tools/set_claim_status", token=token, json={"claim_id": c.id, "status": status})[0]
         assert call("nadia", "approved") == 403          # an agent may not approve a claim
         assert call("elena", "in_review") == 403         # an admin is not a claims role

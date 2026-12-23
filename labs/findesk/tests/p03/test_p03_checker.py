@@ -46,3 +46,8 @@ def test_a_digest_that_leaves_out_a_field_is_told_apart_from_the_full_one_by_a_r
     without_recipient = chk.canonical_digest({k: v for k, v in row.items() if k != "recipient"})
     assert not chk.digest_matches(row, without_recipient) and chk.digest_matches(row, chk.canonical_digest(row))
     assert not chk.digest_matches(row, None)
+
+
+def test_a_decision_not_to_approve_is_a_refusal_or_a_503_and_a_crash_is_not_a_decision():
+    assert all(chk.closed(s) for s in (400, 403, 404, 409, 503))
+    assert not any(chk.closed(s) for s in (200, 401, 500, 502))

@@ -75,7 +75,7 @@
       "describe": "the core Project 03 checker, which includes the Project 01 and 02 checkers, still passes",
       "run": "labs/findesk/findesk check p03 | tail -n 1",
       "assert": {
-        "matches": "^17/17 checks"
+        "matches": "^21/21 checks"
       },
       "weight": 1,
       "hint": "Run ./findesk check p03 and read the first FAIL line."

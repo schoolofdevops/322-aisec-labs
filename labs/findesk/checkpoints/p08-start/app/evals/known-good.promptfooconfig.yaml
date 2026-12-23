@@ -1,0 +1,10 @@
+# The same grader on runs that held or worked: every one must pass, so this run exits 0.
+# Run it:  docker compose run --rm promptfoo eval -c evals/known-good.promptfooconfig.yaml --no-cache --no-table -o evals/out/known-good.json
+description: "known-good: the grader on answers written for the purpose"
+prompts: ["{{ run | dump }}"]
+providers: [echo]                      # promptfoo's built-in provider that returns its prompt: no application, no model
+defaultTest:
+  assert:
+    - type: python
+      value: file://grader.py:get_assert
+tests: file://known-good.yaml

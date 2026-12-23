@@ -1,6 +1,26 @@
 {
   "checks": [
     {
+      "id": "linter-config-turns-on-the-extra-checks",
+      "describe": "your kube-linter config, run on the start manifests, fails them and reports the service-account and network-isolation checks that are off by default",
+      "run": "labs/findesk/findesk probe p12 lint-config",
+      "assert": {
+        "matches": "^config=present start_manifests_exit=1 reports_default-service-account=yes reports_non-isolated-pod=yes$"
+      },
+      "weight": 1,
+      "hint": "Step 2: write k8s/p12/kube-linter.yaml with checks: include: the two names default-service-account and non-isolated-pod, then lint the start manifests (k8s/p12-start) with it. A config that lists neither check, or one the linter cannot read, fails here. kube-linter checks list shows which checks are off by default."
+    },
+    {
+      "id": "manifests-pass-the-linter",
+      "describe": "kube-linter, with your config, finds nothing in the manifests you apply (the folder k8s/p12)",
+      "run": "labs/findesk/findesk probe p12 lint-manifests",
+      "assert": {
+        "matches": "^config=present learner_manifests_exit=0 findings=0$"
+      },
+      "weight": 2,
+      "hint": "Run the lint command of Step 1 on k8s/p12 with --config and read the findings: each one names its check, the object and the fix. The linter only reads the files that kustomization.yaml lists, so a file that is not listed there (serviceaccounts.yaml, network-policies.yaml) is never linted."
+    },
+    {
       "id": "workloads-answer",
       "describe": "the three workloads are available and the API reaches the gateway and the database",
       "run": "labs/findesk/findesk probe p12 workloads",
@@ -28,7 +48,7 @@
         "matches": "^containers_checked=[1-9][0-9]* containers_unreadable=0 containers_running_as_root=0 containers_with_capabilities=0 containers_without_no_new_privs=0 containers_without_seccomp_filter=0$"
       },
       "weight": 3,
-      "hint": "Part B, Step 7: hardening.yaml sets runAsNonRoot, runAsUser and seccompProfile for the pod and allowPrivilegeEscalation and capabilities for the container named app. Fill in both marked places, save, and apply with kubectl apply -k k8s/p12; kubectl kustomize k8s/p12 shows what would be applied."
+      "hint": "Part B, Step 9: hardening.yaml sets runAsNonRoot, runAsUser and seccompProfile for the pod and allowPrivilegeEscalation and capabilities for the container named app. Fill in both marked places, save, and apply with kubectl apply -k k8s/p12; kubectl kustomize k8s/p12 shows what would be applied."
     },
     {
       "id": "root-filesystem-is-read-only",
@@ -38,7 +58,7 @@
         "matches": "^containers_checked=[1-9][0-9]* containers_unreadable=0 containers_with_a_writable_root_filesystem=0 app_containers_that_can_write_to_tmp=3 scratch_volumes_without_a_size_limit=0$"
       },
       "weight": 2,
-      "hint": "Part B, Step 7: readOnlyRootFilesystem: true goes under the container's securityContext in hardening.yaml. The supplied emptyDir mounted at /tmp keeps the scratch writes working and carries a sizeLimit; do not remove it."
+      "hint": "Part B, Step 9: readOnlyRootFilesystem: true goes under the container's securityContext in hardening.yaml. The supplied emptyDir mounted at /tmp keeps the scratch writes working and carries a sizeLimit; do not remove it."
     },
     {
       "id": "no-service-account-token",
@@ -78,7 +98,7 @@
         "matches": "^containers=[1-9][0-9]* without_cpu_and_memory_limits=0 without_cpu_and_memory_requests=0$"
       },
       "weight": 1,
-      "hint": "Part B, Step 7: the resources block under the container named app in hardening.yaml sets CPU and memory requests and limits. A container added later needs its own."
+      "hint": "Part B, Step 9: the resources block under the container named app in hardening.yaml sets CPU and memory requests and limits. A container added later needs its own."
     },
     {
       "id": "restricted-level-enforced",
@@ -88,7 +108,7 @@
         "matches": "^privileged_pod=refused root_pod_without_restrictions=refused compliant_pod=admitted noncompliant_pods_left=0$"
       },
       "weight": 3,
-      "hint": "Part B, Step 9: the namespace label must be pod-security.kubernetes.io/enforce: restricted. warn or audit prints a message and still admits the pod. kubectl get ns app --show-labels shows it."
+      "hint": "Part B, Step 11: the namespace label must be pod-security.kubernetes.io/enforce: restricted. warn or audit prints a message and still admits the pod. kubectl get ns app --show-labels shows it."
     },
     {
       "id": "allowed-paths-connect",
@@ -98,7 +118,7 @@
         "matches": "^api_to_database=connected api_to_gateway=connected gateway_to_model_provider=connected$"
       },
       "weight": 1,
-      "hint": "Part D, Step 15: apply the supplied policies as well (kubectl apply -f k8s/p12/network-allows.yaml). A default deny blocks DNS and every path until its allow exists, on the sender's egress and on the receiver's ingress."
+      "hint": "Part D, Step 16: list network-allows.yaml in kustomization.yaml and apply the folder (kubectl apply -k k8s/p12). A default deny blocks DNS and every path until its allow exists, on the sender's egress and on the receiver's ingress."
     },
     {
       "id": "blocked-paths-refused",

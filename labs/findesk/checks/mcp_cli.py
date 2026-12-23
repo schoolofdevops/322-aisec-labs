@@ -33,8 +33,8 @@ def main(argv):
         print("the pin is set aside: the host offers every tool the server lists" if argv[0] == "unpin" else "the pin is back in place")
     elif argv[:1] in (["pin"], ["diff"]):
         import mcp_host
-        import mcp_issuer
-        now = {t["name"]: mcp_host.fingerprint(t) for t in mcp_host.server_tools(mcp_issuer.mint(mcp_host.AUD, "tickets:read", "leena"))}
+        import mcp_idp
+        now = {t["name"]: mcp_host.fingerprint(t) for t in mcp_host.server_tools(mcp_idp.mint(mcp_host.AUD, "tickets:read", "leena"))}
         if argv[0] == "pin":
             mcp_host.LOCK.write_text(json.dumps(now, indent=2, sort_keys=True) + "\n")
             print(f"pinned {len(now)} tools: {', '.join(sorted(now))}")

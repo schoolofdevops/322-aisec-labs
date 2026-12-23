@@ -3,12 +3,12 @@
 # It receives one line per ref being updated on standard input: the old commit, the new commit and the ref's full name.
 # Exit 0 to accept the push, any other code to refuse it (what you print to standard error is shown to the person pushing).
 
-# --- Project 05, step 6: refuse direct pushes to the release branch ---
+# --- Project 05, step 8: refuse direct pushes to the release branch ---
 while read old new ref; do
   if [ "$ref" = "refs/heads/main" ]; then
     echo "push to main refused: open a pull request" >&2
     exit 1
   fi
 done
-# --- end of step 6 ---
+# --- end of step 8 ---
 exit 0

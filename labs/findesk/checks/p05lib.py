@@ -56,9 +56,14 @@ def commit_file(d, path, text, msg="lab change"):
     return git(None, "commit", "-q", "-m", msg, cwd=d)
 
 
-def push(tok, d, ref):
-    r = git(tok, "push", "origin", "HEAD:refs/heads/" + ref, cwd=d)
+def push(tok, d, ref, *extra):
+    r = git(tok, "push", *extra, "origin", "HEAD:refs/heads/" + ref, cwd=d)
     return r.returncode, (r.stderr + r.stdout).strip()
+
+
+def fresh_key():
+    """A new fake value in the format of the lab's payment provider key. It is not the provider's key: the provider accepts none of these."""
+    return "FAKE-LAB-ONLY-" + secrets.token_hex(12)
 
 
 def rand(prefix=""):

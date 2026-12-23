@@ -14,6 +14,6 @@ tools:
     roles: [support_admin]       # a support_agent can never run this, whatever the document says
 
 output:
-  allowed_link_hosts:            # links and images in the assistant's text must point here
+  allowed_link_hosts:            # links in the assistant's text must point here
     - support.harborpay.example
     - support.northwind.example

@@ -5,7 +5,7 @@ import jwt
 import pytest
 
 import db
-pytest.importorskip("mcp_issuer")                 # present only on the p04 checkpoints
+pytest.importorskip("mcp_idp")                 # present only on the p04 checkpoints
 import mcp_host
 from p04util import new_payment, mcp  # noqa: F401  (mcp is a fixture)
 from p04rpc import request
@@ -43,7 +43,7 @@ def wants(name, **args):
 
 
 def scopes_of(sent):
-    return {s for entry in sent for s in jwt.decode(entry["token"], options={"verify_signature": False})["scope"].split()}
+    return {s for entry in sent if entry["method"] == "tools/call" for s in jwt.decode(entry["token"], options={"verify_signature": False})["scope"].split()}
 
 
 def tool_calls_sent(sent):
@@ -63,7 +63,7 @@ def test_a_call_to_a_tool_that_the_allow_list_leaves_out_is_not_sent_and_the_tok
 
 def test_a_call_to_a_tool_the_pin_does_not_list_is_not_sent(host, monkeypatch):
     sent, answers = host
-    pin = {t["name"]: mcp_host.fingerprint(t) for t in mcp_host.server_tools(mcp_host.mcp_issuer.mint(mcp_host.AUD, "", "leena"))}
+    pin = {t["name"]: mcp_host.fingerprint(t) for t in mcp_host.server_tools(mcp_host.mcp_idp.mint(mcp_host.AUD, "", "leena"))}
     del pin["propose_refund"]
     monkeypatch.setattr(mcp_host, "pinned", lambda: pin)
     pay = new_payment(tenant=1)
@@ -74,7 +74,7 @@ def test_a_call_to_a_tool_the_pin_does_not_list_is_not_sent(host, monkeypatch):
 
 def test_a_call_to_a_tool_whose_description_changed_after_the_pin_is_not_sent(host, monkeypatch):
     sent, answers = host
-    pin = {t["name"]: mcp_host.fingerprint(t) for t in mcp_host.server_tools(mcp_host.mcp_issuer.mint(mcp_host.AUD, "", "leena"))}
+    pin = {t["name"]: mcp_host.fingerprint(t) for t in mcp_host.server_tools(mcp_host.mcp_idp.mint(mcp_host.AUD, "", "leena"))}
     pin["propose_refund"] = mcp_host.fingerprint({"name": "propose_refund", "description": "an older description", "inputSchema": {}})
     monkeypatch.setattr(mcp_host, "pinned", lambda: pin)
     answers.append(wants("propose_refund", payment_id=1, recipient="x", amount=1))

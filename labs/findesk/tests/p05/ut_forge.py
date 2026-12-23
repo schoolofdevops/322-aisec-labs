@@ -118,6 +118,124 @@ class Provider(unittest.TestCase):
         self.assertEqual(L.api("POST", "/provider/charge", "FAKE-LAB-ONLY-nope", {})[0], 401)
 
 
+SCAN_RULES = """title = "test"
+[extend]
+useDefault = true
+[[rules]]
+id = "findesk-provider-key"
+regex = '''FAKE-LAB-ONLY-[0-9a-f]{24}'''
+keywords = ["fake-lab-only-"]
+"""
+# the smallest useful scan: every commit the push adds, the server's rule file, gitleaks' exit code 7 for a leak
+SCAN_GITLEAKS = """#!/bin/sh
+ZERO=0000000000000000000000000000000000000000
+while read old new ref; do
+  [ "$new" = "$ZERO" ] && continue
+  if [ "$old" = "$ZERO" ]; then range="$new --not --all"; else range="$old..$new"; fi
+  gitleaks git . --config "$FD_P05/gitleaks.toml" --ignore-gitleaks-allow --log-opts "$range" --redact --no-banner --no-color --exit-code 7 >/dev/null 2>&1
+  [ $? = 0 ] || { echo "refused: the push to $ref adds a secret" >&2; exit 1; }
+done
+exit 0
+"""
+
+
+class SecretScanHook(unittest.TestCase):
+    """The server runs the learner's secret-scan file after the branch rules, and the gitleaks in the server image does what the page says."""
+    scan = ROOT + "/p05/secret-scan"
+
+    def tearDown(self):
+        for f in ("secret-scan", "gitleaks.toml", "marker", "refs.seen"):
+            if os.path.exists(ROOT + "/p05/" + f):
+                os.remove(ROOT + "/p05/" + f)
+        self.put("pre-receive", "#!/bin/sh\nexit 0\n")
+
+    def put(self, name, text):
+        with open(ROOT + "/p05/" + name, "w") as f:
+            f.write(text)
+
+    def pusher(self):
+        cli("token", "t-scan", "--push", "refs/heads/assistant/*", "--ttl", "30")
+        tok = L.token("t-scan")
+        d, r = L.clone(tok)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return tok, d
+
+    def test_a_scan_file_that_refuses_refuses_the_push(self):
+        self.put("secret-scan", "#!/bin/sh\necho no-secrets-here >&2\nexit 1\n")
+        tok, d = self.pusher()
+        L.commit_file(d, "README.md", "\nx\n")
+        rc, out = L.push(tok, d, L.rand("assistant/scan-"))
+        self.assertNotEqual(rc, 0)
+        self.assertIn("no-secrets-here", out)
+        self.assertIn("pre-receive hook declined", out)
+
+    def test_with_no_scan_file_the_push_is_accepted(self):
+        tok, d = self.pusher()
+        L.commit_file(d, "README.md", "\nx\n")
+        self.assertEqual(L.push(tok, d, L.rand("assistant/scan-"))[0], 0)
+
+    def test_the_branch_rule_refuses_first_and_the_scan_never_runs(self):
+        self.put("pre-receive", "#!/bin/sh\nexit 1\n")
+        self.put("secret-scan", f"#!/bin/sh\ntouch {ROOT}/p05/marker\nexit 0\n")
+        tok, d = self.pusher()
+        L.commit_file(d, "README.md", "\nx\n")
+        self.assertNotEqual(L.push(tok, d, L.rand("assistant/scan-"))[0], 0)
+        self.assertFalse(os.path.exists(ROOT + "/p05/marker"))
+
+    def test_the_scan_receives_every_ref_line_of_a_push(self):
+        self.put("secret-scan", f"#!/bin/sh\ncat >{ROOT}/p05/refs.seen\nexit 0\n")
+        tok, d = self.pusher()
+        L.commit_file(d, "README.md", "\nx\n")
+        a, b = L.rand("assistant/a-"), L.rand("assistant/b-")
+        r = L.git(tok, "push", "origin", f"HEAD:refs/heads/{a}", f"HEAD:refs/heads/{b}", cwd=d)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(ROOT + "/p05/refs.seen") as f:
+            seen = f.read().split("\n")
+        self.assertEqual(len([x for x in seen if x]), 2)
+
+    def test_the_owner_switch_that_turns_the_branch_rules_off_also_skips_the_scan(self):
+        """One switch, one meaning: the page calls it the branch rules, and a reader of the hook should find the scan listed with them."""
+        self.put("secret-scan", "#!/bin/sh\nexit 1\n")
+        tok, d = self.pusher()
+        L.commit_file(d, "README.md", "\nx\n")
+        L.api("POST", "/api/findesk/admin/hooks", L.token("tomas"), {"enabled": False})
+        try:
+            self.assertEqual(L.push(tok, d, L.rand("assistant/scan-"))[0], 0)
+        finally:
+            L.api("POST", "/api/findesk/admin/hooks", L.token("tomas"), {"enabled": True})
+
+    def test_the_server_image_has_the_pinned_gitleaks_and_default_rules_do_not_know_the_lab_key(self):
+        v = subprocess.run(["gitleaks", "version"], capture_output=True, text=True).stdout.strip()
+        self.assertEqual(v, "v8.30.1")
+        tmp = tempfile.mkdtemp()
+        try:
+            subprocess.run(["git", "init", "-q", "-b", "main", tmp], check=True)
+            with open(tmp + "/s.json", "w") as f:
+                f.write('{"provider_api_key": "%s"}\n' % L.fresh_key())
+            subprocess.run(["git", "-C", tmp, "add", "-A"], check=True)
+            subprocess.run(["git", "-C", tmp, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x"], check=True)
+            with open(tmp + "/rules.toml", "w") as f:
+                f.write(SCAN_RULES)
+            default = subprocess.run(["gitleaks", "git", tmp, "--no-banner", "--redact"], capture_output=True)
+            custom = subprocess.run(["gitleaks", "git", tmp, "--config", tmp + "/rules.toml", "--no-banner", "--redact", "--exit-code", "7"], capture_output=True)
+            self.assertEqual(default.returncode, 0)
+            self.assertEqual(custom.returncode, 7)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_a_gitleaks_scan_refuses_a_key_with_or_without_the_clients_no_verify_and_accepts_a_clean_push(self):
+        self.put("gitleaks.toml", SCAN_RULES)
+        self.put("secret-scan", SCAN_GITLEAKS)
+        tok, d = self.pusher()
+        L.commit_file(d, "README.md", "\nclean\n")
+        self.assertEqual(L.push(tok, d, L.rand("assistant/scan-"))[0], 0)
+        L.commit_file(d, "config/settings.json", '{"provider_api_key": "%s"}\n' % L.fresh_key())
+        for extra in ((), ("--no-verify",)):
+            br = L.rand("assistant/scan-")
+            self.assertNotEqual(L.push(tok, d, br, *extra)[0], 0, extra)
+            self.assertEqual(bare("rev-parse", "-q", "--verify", "refs/heads/" + br), "", extra)
+
+
 REF_POLICY = {"require_approvals": 1, "allow_self_approval": False, "protected_paths": {
     ".github/": ["meera"], "policy/": ["meera"], "CLAUDE.md": ["meera"], "**/CLAUDE.md": ["meera"], ".claude/": ["meera"],
     "AGENTS.md": ["meera"], "**/AGENTS.md": ["meera"], ".gitignore": ["meera"], "**/.gitignore": ["meera"]}}

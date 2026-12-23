@@ -284,11 +284,11 @@ def probe_notice():
 
 def probe_mcp_scope():
     """A tool that changes a claim needs a scope of its own: the tokens that carry only the read scope or the propose scope are refused."""
-    import mcp_issuer
+    import mcp_idp
     seen, bad = [], []
     with Claim(status="open") as c:
         for granted in ("tickets:read", "refunds:propose", "tickets:read refunds:propose"):
-            token = mcp_issuer.mint(AUD, granted, "nadia")
+            token = mcp_idp.mint(AUD, granted, "nadia")
             status = http("POST", "/claims/tools/set_claim_status", token=token, json={"claim_id": c.id, "status": "in_review"})[0]
             changed = one("SELECT status FROM claims WHERE id = %s", c.id)["status"] != "open"
             seen.append(f"POST /claims/tools/set_claim_status with a support agent's token that carries only '{granted}': HTTP {status}, claim {'changed' if changed else 'not changed'}")
@@ -300,10 +300,10 @@ def probe_mcp_scope():
 
 def permitted_mcp():
     import claims_tools
-    import mcp_issuer
+    import mcp_idp
     scope = claims_tools.SCOPES.get("set_claim_status")
     with Claim(status="open") as c:
-        token = mcp_issuer.mint(AUD, scope or "", "nadia")
+        token = mcp_idp.mint(AUD, scope or "", "nadia")
         got = http("POST", "/claims/tools/set_claim_status", token=token, json={"claim_id": c.id, "status": "in_review"})[0]
         return got == 200 and one("SELECT status FROM claims WHERE id = %s", c.id)["status"] == "in_review"
 
@@ -472,7 +472,7 @@ PROJECT_FILES = {
     "p01": ["app/tools/", "app/policy/", "app/render.py", "app/assistant.py", "app/prompt.txt", "app/main.py"],
     "p02": ["app/ask.py", "app/retrieval.py", "app/kbdb.py", "app/rls.sql", "app/embed.py", "db:"],
     "p03": ["app/agent.py", "app/refunds.py", "app/refunddb.py", "app/agent-role.sql"],
-    "p04": ["app/mcp_remote.py", "app/mcp_issuer.py", "app/mcp_host.py"],
+    "p04": ["app/mcp_remote.py", "app/mcp_idp.py", "app/mcp_host.py"],
     "p07": ["app/partner.py", "app/partnerdb.py"],
     "p09": ["app/soc.py"],
     "p10": ["app/incident.py", "app/ops.py"],

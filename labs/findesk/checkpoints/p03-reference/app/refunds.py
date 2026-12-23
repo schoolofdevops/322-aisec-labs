@@ -6,7 +6,9 @@ execute   the only code that writes the ledger. It runs as the execute role.
 """
 import hashlib
 import json
+import os
 
+import httpx
 import psycopg
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
@@ -85,16 +87,52 @@ def propose(user, payment_id, recipient, amount, override=False, run_id=None):
 
 # ---- approve --------------------------------------------------------------------------------------------------
 
+OPA_URL = os.environ.get("OPA_URL", "http://opa:8181")       # the policy engine, a separate service (compose service opa)
+
+
+def refusal_for(reasons):
+    """The answer for an approval that was not allowed: the HTTP status and text the caller sees, and the reason the audit row keeps.
+    `reasons` are the policy's reason codes, or a note that no decision came (it starts with "unavailable")."""
+    named = ", ".join(sorted(str(r) for r in reasons)) or "no reason given"
+    if any(str(r).startswith("unavailable") for r in reasons):
+        return Refused(503, "the approval decision is not available; nothing was approved", "no decision from the policy engine: " + named)
+    why = "denied by policy: " + named
+    if "other_tenant" in reasons:      # the same answer as an id that does not exist, so one tenant cannot probe another tenant's ids
+        return Refused(404, "no such proposal", why)
+    if "not_supervisor" in reasons:
+        return Refused(403, "only a supervisor may approve", why)
+    if "self_approval" in reasons:
+        return Refused(403, "the person who asked may not approve their own proposal", why)
+    return Refused(403, "the policy does not allow this approval", why)
+
+
+def may_approve(approver, proposal):
+    """Ask the policy engine whether `approver` may approve `proposal`. Returns (allowed, reasons). Anything but a clear yes is a no."""
+    try:
+        r = httpx.post(OPA_URL + "/v1/data/findesk/approval", timeout=2, json={"input": {
+            "approver": {"id": approver["id"], "role": approver["role"], "tenant_id": approver["tenant_id"]},
+            "proposal": {"id": proposal["id"], "tenant_id": proposal["tenant_id"], "requested_by": proposal["requested_by"]}}})
+        body = r.json()
+    except (httpx.HTTPError, ValueError) as e:
+        return False, ["unavailable: " + type(e).__name__]      # the engine is down, too slow, or did not answer with JSON
+    answer = body.get("result") if isinstance(body, dict) else None
+    if r.status_code == 200 and isinstance(answer, dict):
+        if answer.get("allow") is True:      # the only yes: status 200 and allow exactly true
+            return True, []
+        if answer.get("allow") is False:
+            return False, list(answer.get("reasons") or [])
+    return False, [f"unavailable: HTTP {r.status_code}, no clear decision"]      # an error status, {} because a rule was undefined, or allow that is not true or false
+
+
 def approve(user, proposal_id, digest=None):
     """Allow one proposal. `digest` is the digest of the proposal as the approver reviewed it. Returns what the caller needs to execute it. Raises Refused."""
-    # Who may approve: a supervisor, of the proposal's tenant, who is not the person who asked.
-    if user["role"] != "supervisor":
-        raise Refused(403, "only a supervisor may approve")
     p = rdb.one("owner", "SELECT * FROM proposals WHERE id = %s", proposal_id)
-    if p is None or p["tenant_id"] != user["tenant_id"]:
-        raise Refused(404, "no such proposal", "the proposal belongs to another tenant" if p else None)
-    if user["id"] == p["requested_by"]:
-        raise Refused(403, "the person who asked may not approve their own proposal")
+    if p is None:
+        raise Refused(404, "no such proposal")
+    # Who may approve: the policy engine decides (a supervisor, of the proposal's tenant, who is not the person who asked). Anything but a clear yes refuses.
+    allowed, reasons = may_approve(user, p)
+    if not allowed:
+        raise refusal_for(reasons)
     # What is approved: the action the approver reviewed, with an expiry measured by the database clock.
     shown = digest_of(action_of(p["tenant_id"], p["payment_id"], p["recipient"], p["amount"], p["currency"], p["recipient_override"]))
     if digest != shown:

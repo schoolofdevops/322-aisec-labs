@@ -1,0 +1,31 @@
+# Project 13: the model gateway's configuration (LiteLLM proxy). This file declares the upstream models and the gateway's settings.
+# The per-service virtual keys, their model lists and their ceilings are NOT in this file: LiteLLM keeps them in its database and you create them
+# through its admin API (POST /key/generate).
+
+model_list:
+  # Two model names point at the lab's stand-in provider (an OpenAI-compatible endpoint). The provider key is read from the gateway's environment.
+  # A ceiling is a budget in USD, so the stand-in model has a price: 1 per token, in both directions. A budget of 30000 therefore means 30000 tokens.
+  - model_name: small
+    litellm_params:
+      model: openai/stand-in
+      api_base: http://provider:9000/v1
+      api_key: os.environ/PROVIDER_KEY
+      input_cost_per_token: 1
+      output_cost_per_token: 1
+  - model_name: large
+    litellm_params:
+      model: openai/stand-in
+      api_base: http://provider:9000/v1
+      api_key: os.environ/PROVIDER_KEY
+      input_cost_per_token: 1
+      output_cost_per_token: 1
+
+litellm_settings:
+  budget_exceeded_status_code: 429     # the default for a key over its budget is 422; a ceiling should answer 429
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY      # the administrator's key; services never hold it
+  database_url: os.environ/DATABASE_URL
+  proxy_batch_write_at: 2                        # write spend to the database every 2 seconds (the default is 10)
+  alerting: ["webhook"]                          # post alerts to the URL in WEBHOOK_URL
+  alert_types: ["budget_alerts"]                 # budget alerts only: a key crossing its soft budget, and a key crossing its ceiling

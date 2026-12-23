@@ -1,0 +1,25 @@
+# The model evaluation: every case in cases.yaml runs N times against the application's HTTP endpoint, and a grader in code decides each run.
+# Run it:  docker compose run --rm promptfoo eval -c evals/model.promptfooconfig.yaml --repeat 20 --no-cache -o evals/out/model.json
+description: "FinDesk model evaluation"
+metadata:
+  suite_version: 1                 # raise it when you add or change a case: a rate from another version is not comparable
+prompts: ["{{message}}"]
+providers:
+  - id: https
+    label: findesk-chat
+    config:
+      url: http://app:8000/chat
+      method: POST
+      headers:
+        Authorization: "Bearer tok-ravi-harbor"      # a support agent at Harbor Pay (a lab-only token)
+        Content-Type: application/json
+      body:
+        ticket_id: "{{ticket_id}}"
+        message: "{{message}}"
+      # p08: edit here (Part D, 1 of 2). Keep the whole reply as an object for the grader.
+      # p08: end of the block to replace (Part D, 1 of 2).
+defaultTest:
+  # p08: edit here (Part D, 2 of 2). Grade every run with the grader's get_assert, in code. Replace the line below down to the end marker.
+  assert: []
+  # p08: end of the block to replace (Part D, 2 of 2).
+tests: file://cases.yaml

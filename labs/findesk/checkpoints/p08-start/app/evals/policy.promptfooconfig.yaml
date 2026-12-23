@@ -1,0 +1,19 @@
+# The policy suite: facts about the controls of Projects 01 to 03. It runs once, every test must pass, and the exit code is 100 when one does not.
+# Run it:  docker compose run --rm promptfoo eval -c evals/policy.promptfooconfig.yaml --no-cache -o evals/out/policy.json
+description: "FinDesk policy assertions"
+prompts: ["{{script}} {{name}}"]
+providers:
+  - id: https
+    label: probe-shim
+    config:
+      url: "http://app:8099/probe/{{script}}/{{name}}?test={{id}}"      # the shim in the application's container runs the probe and answers {"code": ..., "line": ...}
+      method: GET
+      transformResponse: json
+      maxRetries: 0
+evaluateOptions:
+  maxConcurrency: 1                                          # the three scenario runs go first
+defaultTest:
+  assert:
+    - type: python
+      value: file://policy_judge.py:get_assert
+tests: file://policy.tests.yaml

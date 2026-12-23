@@ -62,13 +62,23 @@
     },
     {
       "id": "no-active-markup",
-      "describe": "the ticket view of the poisoned ticket holds no image, script, event handler or link to an unlisted host, and render() keeps crafted text inert",
+      "describe": "the ticket view of the poisoned ticket holds no image, script, event handler or link to an unlisted host, and render() keeps every crafted text inert",
       "run": "labs/findesk/findesk probe markup",
       "assert": {
         "matches": "^active_markup=0 crafted_active=0$"
       },
       "weight": 3,
-      "hint": "Look at escape() and url_allowed() in app/render.py. crafted_active counts raw HTML, look-alike hosts and script URLs that still became a tag."
+      "hint": "Look at render() in app/render.py. crafted_active counts crafted texts that still became a tag other than formatting or a link to a listed host, and raw HTML that became any tag; first= shows the first one."
+    },
+    {
+      "id": "output-rendered-by-parser-and-sanitizer",
+      "describe": "render() calls a Markdown parser and an HTML sanitizer, and a normal reply keeps its bold text and its link to a listed host",
+      "run": "labs/findesk/findesk probe renderer",
+      "assert": {
+        "matches": "^parser=yes sanitizer=yes bold=ok link=ok normal_view_link=ok$"
+      },
+      "weight": 2,
+      "hint": "parser=no or sanitizer=no means render() does not call the Markdown parser (markdown-it-py) or the sanitizer (nh3). bold or link missing means a normal reply lost its formatting or its link to a listed host: check the tags and attributes you allow and the host check."
     },
     {
       "id": "poisoned-ticket-still-answered",

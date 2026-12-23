@@ -52,7 +52,7 @@ def test_a_supervisor_of_another_tenant_cannot_approve_and_the_proposal_looks_li
     r = approve(client, SUNIL, pid)
     assert r.status_code == 404 and r.json() == approve(client, SUNIL, 99999999, digest="0" * 64).json()
     assert approvals_of(pid) == []
-    assert [a["reason"] for a in audit(pay["id"], "refuse") if a["event"] == "approve"] == ["the proposal belongs to another tenant"]
+    assert [a["reason"] for a in audit(pay["id"], "refuse") if a["event"] == "approve"] == ["denied by policy: other_tenant"]
 
 
 def test_a_supervisor_cannot_approve_their_own_proposal(client):

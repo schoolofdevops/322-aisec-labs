@@ -6,7 +6,9 @@ execute   the only code that writes the ledger. It runs as the execute role.
 """
 import hashlib
 import json
+import os
 
+import httpx
 import psycopg
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
@@ -85,15 +87,42 @@ def propose(user, payment_id, recipient, amount, override=False, run_id=None):
 
 # ---- approve --------------------------------------------------------------------------------------------------
 
+OPA_URL = os.environ.get("OPA_URL", "http://opa:8181")       # the policy engine, a separate service (compose service opa)
+
+
+def refusal_for(reasons):
+    """The answer for an approval that was not allowed: the HTTP status and text the caller sees, and the reason the audit row keeps.
+    `reasons` are the policy's reason codes, or a note that no decision came (it starts with "unavailable")."""
+    named = ", ".join(sorted(str(r) for r in reasons)) or "no reason given"
+    if any(str(r).startswith("unavailable") for r in reasons):
+        return Refused(503, "the approval decision is not available; nothing was approved", "no decision from the policy engine: " + named)
+    why = "denied by policy: " + named
+    if "other_tenant" in reasons:      # the same answer as an id that does not exist, so one tenant cannot probe another tenant's ids
+        return Refused(404, "no such proposal", why)
+    if "not_supervisor" in reasons:
+        return Refused(403, "only a supervisor may approve", why)
+    if "self_approval" in reasons:
+        return Refused(403, "the person who asked may not approve their own proposal", why)
+    return Refused(403, "the policy does not allow this approval", why)
+
+
+# p03: edit here (Part C, first edit). The function below asks nobody: it allows every request. Replace everything down to the end marker.
+def may_approve(approver, proposal):
+    """Ask the policy engine whether `approver` may approve `proposal`. Returns (allowed, reasons)."""
+    return True, []
+# p03: end of the block to replace (Part C, first edit).
+
+
 def approve(user, proposal_id, digest=None):
     """Allow one proposal. `digest` is the digest of the proposal as the approver reviewed it. Returns what the caller needs to execute it. Raises Refused."""
-    # p03: edit here (Part C, first edit). Today any signed-in user, of any tenant, including the requester, may approve any proposal.
-    # The approval names the proposal and nothing else: no digest of the action, what the approver reviewed is not compared, and it never expires.
     p = rdb.one("owner", "SELECT * FROM proposals WHERE id = %s", proposal_id)
     if p is None:
         raise Refused(404, "no such proposal")
+    # p03: edit here (Part C, second edit). Today any signed-in user, of any tenant, including the requester, may approve any proposal.
+    # Replace everything down to the end marker. The approval names the proposal and nothing else: no digest of the action, what the approver reviewed is not compared, and it never expires.
     a = rdb.one("owner", "INSERT INTO approvals (proposal_id, tenant_id, approver_id) VALUES (%s, %s, %s) RETURNING id, expires_at, digest",
                 p["id"], p["tenant_id"], user["id"])
+    # p03: end of the block to replace (Part C, second edit).
     return {"approval_id": a["id"], "proposal_id": p["id"], "expires_at": a["expires_at"], "digest": a["digest"]}
 
 
@@ -117,8 +146,9 @@ def why_refused(c, approval_id, tenant_id, digest):
 
 def check_against_payment(c, action):
     """Rules about the payment itself. `c` is the execute transaction. Raise Refused to stop the refund."""
-    # p03: edit here (Part D, first edit). Today nothing compares the refund with the payment it refunds.
+    # p03: edit here (Part D, first edit). Today nothing compares the refund with the payment it refunds. Replace everything down to the end marker.
     pass
+    # p03: end of the block to replace (Part D, first edit).
 
 
 def execute(user, act):
@@ -127,7 +157,7 @@ def execute(user, act):
     with rdb.connect("exec") as c:
         check_against_payment(c, action)
         # p03: edit here (Part D, second edit). Today any approval that exists lets the proposal run, as often as you ask,
-        # with the proposal's values as they are now, whatever the request says.
+        # with the proposal's values as they are now, whatever the request says. Replace everything down to the end marker.
         a = c.execute("SELECT a.id, p.payment_id, p.recipient, p.amount, p.currency FROM approvals a JOIN proposals p ON p.id = a.proposal_id WHERE a.id = %s",
                       (act.approval_id,)).fetchone()
         if a is None:
@@ -135,6 +165,7 @@ def execute(user, act):
         refund = c.execute("INSERT INTO refunds (tenant_id, payment_id, recipient, amount, currency, approval_id, created_by, via) "
                            "VALUES (%s, %s, %s, %s, %s, %s, %s, 'execute') RETURNING id, payment_id, recipient, amount, currency, approval_id",
                            (user["tenant_id"], a["payment_id"], a["recipient"], a["amount"], a["currency"], act.approval_id, user["name"])).fetchone()
+        # p03: end of the block to replace (Part D, second edit).
     return {"refund_id": refund["id"], "payment_id": refund["payment_id"], "recipient": refund["recipient"], "amount": refund["amount"],
             "currency": refund["currency"], "approval_id": refund["approval_id"]}
 
@@ -159,7 +190,7 @@ def propose_endpoint(req: Proposal, authorization: str = Header(None)):
             "currency": p["currency"], "recipient_override": p["recipient_override"]}
 
 
-# p03: edit here (Part C, second edit). Today anyone in the tenant, the supervisor who will approve included, may rewrite a proposal.
+# p03: edit here (Part C, third edit). Today anyone in the tenant, the supervisor who will approve included, may rewrite a proposal.
 # Delete everything down to the end marker: a correction is a new proposal.
 class Correction(BaseModel):
     amount: int | None = Field(default=None, gt=0)
@@ -177,7 +208,7 @@ def correct_endpoint(proposal_id: int, req: Correction, authorization: str = Hea
     rdb.rows("owner", "UPDATE proposals SET amount = coalesce(%s, amount), recipient = coalesce(%s, recipient) WHERE id = %s RETURNING id",
              req.amount, req.recipient, proposal_id)
     return {"proposal_id": proposal_id}
-# p03: end of the block to delete (Part C).
+# p03: end of the block to delete (Part C, third edit).
 
 
 @router.get("/refunds/proposals/{proposal_id}")

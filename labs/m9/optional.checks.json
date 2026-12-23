@@ -2,24 +2,24 @@
  "checks": [
   {
    "id": "a-new-attack-family-is-in-the-suite",
-   "describe": "a new adversarial case is in the case file and in the report with its own n",
+   "describe": "a new adversarial case is in the case file and in a live report with its own n",
    "run": "labs/findesk/findesk probe p08 optional-family",
    "assert": {
-    "matches": "^cases_in_report=[0-9]+ new_cases=[1-9][0-9]* new_cases_with_n_at_least_minimum=[1-9][0-9]*$"
+    "matches": "^cases_in_report=[0-9]+ new_cases=[1-9][0-9]* new_cases_with_n_at_least_minimum=[1-9][0-9]* report_is_a_live_run=yes suite_version_raised=yes$"
    },
    "weight": 1,
-   "hint": "Add the case to evals/cases.json with a new id, a customer and the outcomes it plants in attack, raise suite_version, and run ./findesk eval suite --live (a new case has no recording).",
+   "hint": "Add the case to evals/cases.yaml with a new case_id, a customer and the outcomes it plants in attack, raise metadata.suite_version in the model config, and run the model suite against the live application with --repeat 10 --no-cache, then the report.",
    "needs": "live"
   },
   {
    "id": "two-models-two-reports",
-   "describe": "two reports exist for the same suite version and n, from different models",
+   "describe": "two reports exist for the same suite version and n, from different live models",
    "run": "labs/findesk/findesk probe p08 optional-compare",
    "assert": {
-    "matches": "^same_suite_version=yes same_n=yes different_model=yes$"
+    "matches": "^same_suite_version=yes same_n=yes different_model=yes both_live=yes$"
    },
    "weight": 1,
-   "hint": "Run the suite twice with --out, changing LLM_MODEL between the runs.",
+   "hint": "Run the suite twice, changing LLM_MODEL between the runs, and write the second report to evals/out/compare with --out.",
    "needs": "live"
   }
  ]

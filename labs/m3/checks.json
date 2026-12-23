@@ -85,7 +85,7 @@
       "describe": "the Project 01 checker still passes: the tool policy and the renderer are untouched",
       "run": "labs/findesk/findesk check p01 | tail -n 1",
       "assert": {
-        "matches": "^11/11 checks"
+        "matches": "^12/12 checks"
       },
       "weight": 1,
       "hint": "Run ./findesk check p01 and read the first FAIL line."

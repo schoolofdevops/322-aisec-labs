@@ -5,6 +5,7 @@
 #   - it runs as an unprivileged user, with no extra capabilities, a read-only root file system and a process limit
 #   - it has no model key: the model settings are set to empty, whatever your shell holds
 #   - no host.docker.internal entry, no Docker socket, no host paths
+#   - it has the policy engine of the approval path (service opa) beside it, running your copy's policy files
 services:
   db:
     image: pgvector/pgvector:0.8.1-pg17
@@ -20,6 +21,14 @@ services:
       interval: 2s
       timeout: 3s
       retries: 20
+
+  # The policy engine of the approval path (Open Policy Agent, same image as the main stack), reading your copy's policy files read-only. No published port.
+  opa:
+    image: openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
+    command: ["run", "--server", "--addr", ":8181", "--log-level", "error", "/policy"]
+    read_only: true
+    volumes:
+      - ./policy:/policy:ro
 
   app:
     build:

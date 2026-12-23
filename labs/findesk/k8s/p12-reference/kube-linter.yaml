@@ -1,0 +1,5 @@
+# kube-linter: the default checks, plus two that are off by default
+checks:
+  include:
+    - default-service-account
+    - non-isolated-pod

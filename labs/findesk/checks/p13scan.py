@@ -14,7 +14,7 @@ import sys
 import urllib.error
 import urllib.request
 
-KEY_RE = re.compile(rb"sk-lab-fake-[0-9a-f]{24}")
+KEY_RE = re.compile(rb"sk-lab-(?:fake|master)-[0-9a-f]{24}")
 SKIP = ("/proc", "/sys", "/dev", "/opt/models")
 
 
@@ -77,10 +77,11 @@ def isolation():
         db = True
     except OSError:
         db = False
-    code = ["/app/gateway.py", "/app/gateway_policy.py", "/app/gateway_store.py", "/app/creds.py", "/app/provider.py", "/app/db.py"]
+    code = ["/app/provider.py", "/app/services.py", "/app/services.json", "/app/p13receiver.py", "/app/db.py"]
     return {"database_reachable": db, "database_login_in_env": scan([])["database_login_in_env"],
-            "writable_gateway_files": [p for p in code if can_write(p)],
+            "writable_files": [p for p in code if can_write(p)],
             "can_create_in_app": can_write("/app/.p13-write-test"),
+            "sees_gateway_config": os.path.exists("/gateway") or os.path.exists("/app/litellm.yaml"),
             "provider_admin_without_key": [status("GET", "http://provider:9000/admin/usage"), status("POST", "http://provider:9000/admin/reset")]}
 
 

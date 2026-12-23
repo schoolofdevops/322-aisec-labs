@@ -92,7 +92,8 @@ check "checkpoint p12-reference: one command applies the whole reference" 'grep 
 check "checkpoint p12-reference: the kustomization lists the accounts and both policy files" 'for f in serviceaccounts.yaml network-policies.yaml network-allows.yaml hardening.yaml; do grep -q "$f" "$LAB/k8s/p12/kustomization.yaml" || exit 1; done'
 check "checkpoint p12-reference: every listed file exists" 'for f in $(sed -n "s/^  - \([a-z0-9-]*\.yaml\)$/\1/p; s/^  - path: \(.*\)$/\1/p" "$LAB/k8s/p12/kustomization.yaml"); do [ -s "$LAB/k8s/p12/$f" ] || { echo "missing $f"; exit 1; }; done'
 run checkpoint p12-start
-check "checkpoint p12-start: the patch is already listed, so the learner edits no kustomization" 'grep -q "path: hardening.yaml" "$LAB/k8s/p12/kustomization.yaml"'
+check "checkpoint p12-start: the patch is already listed, and the places for the learner's files are marked" 'grep -q "path: hardening.yaml" "$LAB/k8s/p12/kustomization.yaml" && grep -q "Part C: list serviceaccounts.yaml" "$LAB/k8s/p12/kustomization.yaml" && grep -q "Part D, first edit: list network-policies.yaml" "$LAB/k8s/p12/kustomization.yaml" && grep -q "Part D, second edit: list network-allows.yaml" "$LAB/k8s/p12/kustomization.yaml"'
+check "checkpoint p12-start: no linter config yet (the learner writes it); the reference carries one" '[ ! -e "$LAB/k8s/p12/kube-linter.yaml" ] && [ -s "$LAB/k8s/p12-reference/kube-linter.yaml" ]'
 
 # optional p12: the patch file and its entry in the kustomization are supplied, and a second run adds no second entry
 run checkpoint p12-start

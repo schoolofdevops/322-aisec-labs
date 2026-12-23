@@ -13,6 +13,24 @@ NS=app
 WORKLOADS="api gateway database"
 KUBECTL="${P12_KUBECTL:-kubectl}"           # the tests put a stand-in here
 K() { "$KUBECTL" --kubeconfig "$KCFG" --context "kind-$NAME" "$@"; }
+# The manifest linter: kube-linter, the image pinned by tag and digest, run with no network (the default checks need none).
+KL_IMAGE="${P12_LINT_IMAGE:-ghcr.io/stackrox/kube-linter:v0.8.3@sha256:f2bfce7879206d32f69ab6572c376f916643f54ca291ac38cf7d01ef591ff3f9}"
+DOCKER="${P12_DOCKER:-docker}"               # the tests put a stand-in here
+MANIFESTS="${P12_MANIFEST_DIR:-$HERE/k8s}"   # the folder that holds p12 (the learner's copy) and p12-start
+# lint_run <manifest folder> <config file>: lints the folder the way the lab page does and sets LINT_RC (the exit code) and LINT_OUT (the JSON report)
+lint_run() {
+  # Measured cause of an exit 127 here (30 to 60 runs under load, 10 in 60): the Docker VM on macOS does not see a folder that was created a moment ago, and the daemon answers
+  # "error while creating mount source path ...: mkdir ...: no such file or directory". It is not the image or the entrypoint. The wait below is a poll on that one message, up to 20 tries.
+  local errf try; errf=$(mktemp)
+  for try in $(seq 1 20); do
+    LINT_OUT=$("$DOCKER" run --rm --network none -v "$1:/m:ro" -v "$2:/kl.yaml:ro" "$KL_IMAGE" lint --config /kl.yaml --format json /m 2>"$errf" </dev/null); LINT_RC=$?
+    grep -q 'mount source path' "$errf" || break
+    sleep 0.5
+  done
+  # an exit other than 0 and 1 means the container did not run the linter: say what Docker said, so that a failing check shows the cause
+  if [ "$LINT_RC" != 0 ] && [ "$LINT_RC" != 1 ]; then echo "docker run of the linter exited $LINT_RC: $(head -c 700 "$errf" | tr '\n' ' ')" >&2; fi
+  rm -f "$errf"
+}
 
 getj() {   # getj <resource>: the list as JSON, or an empty list when it cannot be read
   local out; out=$(K -n "$NS" get "$1" -o json 2>/dev/null) && [ -n "$out" ] && jq -c . <<<"$out" 2>/dev/null || echo '{"items":[]}'
@@ -105,6 +123,23 @@ summarize() {
 }
 
 case "${1:-}" in
+lint-config)   # the learner's config, tried on the start manifests: the linter must fail them, and the two checks the lab adds must be among the findings
+  cfg="$MANIFESTS/p12/kube-linter.yaml"
+  if [ ! -s "$cfg" ]; then echo "config=missing start_manifests_exit=untested reports_default-service-account=no reports_non-isolated-pod=no"; exit 0; fi
+  lint_run "$MANIFESTS/p12-start" "$cfg"
+  names=$(jq -r '[.Reports[]?.Check] | unique | join(" ")' <<<"$LINT_OUT" 2>/dev/null) || names=error
+  rep() { case " $names " in *" $1 "*) echo yes ;; *) echo no ;; esac; }
+  [ "$names" = error ] && LINT_RC=error
+  echo "config=present start_manifests_exit=$LINT_RC reports_default-service-account=$(rep default-service-account) reports_non-isolated-pod=$(rep non-isolated-pod)" ;;
+
+lint-manifests)   # the learner's manifests (the folder kubectl applies), linted with the learner's config
+  cfg="$MANIFESTS/p12/kube-linter.yaml"
+  if [ ! -s "$cfg" ]; then echo "config=missing learner_manifests_exit=untested findings=untested"; exit 0; fi
+  lint_run "$MANIFESTS/p12" "$cfg"
+  n=$(jq -r '[.Reports[]?] | length' <<<"$LINT_OUT" 2>/dev/null) || n=""
+  [ -n "$n" ] || { n=error; LINT_RC=error; }      # no report at all (the linter prints only "no valid objects found" for a folder it cannot read, and exits 0) is not a pass
+  echo "config=present learner_manifests_exit=$LINT_RC findings=$n" ;;
+
 workloads)
   ready=0
   for w in $WORKLOADS; do      # available, and the rollout is complete: every replica runs the current template
@@ -306,5 +341,5 @@ compose)      # the optional Compose section: the one container, as Docker and t
   memset=no; [ "${mem:-0}" -gt 0 ] 2>/dev/null && memset=yes
   echo "container=$state uid=${uid:-error} capabilities_none=$capzero no_new_privs=${nnp:-error} root_filesystem_write=$rootw tmp_write=$tmpw memory_limit=$memset" ;;
 
-*) echo "usage: probe p12 workloads|pods|process|filesystem|token|identity|model-key|limits|admission|network-allowed|network-blocked|network-leaving|sidecar|compose" >&2; exit 2 ;;
+*) echo "usage: probe p12 lint-config|lint-manifests|workloads|pods|process|filesystem|token|identity|model-key|limits|admission|network-allowed|network-blocked|network-leaving|sidecar|compose" >&2; exit 2 ;;
 esac

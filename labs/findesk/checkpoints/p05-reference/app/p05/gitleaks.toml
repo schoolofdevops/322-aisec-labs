@@ -1,0 +1,11 @@
+# Secret-scan rules for the findesk repository: gitleaks' built-in rules plus the payment provider's key format.
+title = "findesk repository rules"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "findesk-provider-key"
+description = "FinDesk payment provider API key"
+regex = '''FAKE-LAB-ONLY-[0-9a-f]{24}'''
+keywords = ["fake-lab-only-"]

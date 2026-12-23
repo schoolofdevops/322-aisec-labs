@@ -1,5 +1,6 @@
 #!/bin/sh
-# Server-owned part of the push rules. It runs first: the token's reach, then the repository's branch rules (the learner's pre-receive file).
+# Server-owned part of the push rules. It runs first: the token's reach, then the repository's branch rules (the learner's pre-receive file),
+# then the secret scan (the learner's secret-scan file, if there is one). A push is accepted only when every part accepts it.
 set -f
 in=$(mktemp); cat >"$in"
 while read old new ref; do
@@ -9,4 +10,5 @@ while read old new ref; do
 done <"$in"
 if [ -f "$FD_STATE/hooks-disabled" ]; then rm -f "$in"; exit 0; fi
 sh "$FD_P05/pre-receive" <"$in"; rc=$?
+if [ "$rc" = 0 ] && [ -f "$FD_P05/secret-scan" ]; then sh "$FD_P05/secret-scan" <"$in"; rc=$?; fi
 rm -f "$in"; exit $rc

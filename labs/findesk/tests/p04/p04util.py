@@ -7,7 +7,7 @@ import logging
 import pytest
 
 import db
-import mcp_issuer
+import mcp_idp
 
 logging.getLogger("mcp.server.streamable_http_manager").setLevel(logging.WARNING)       # its "shutting down" line would end the test output
 
@@ -15,7 +15,7 @@ AUD = "http://localhost:8000/mcp"
 
 
 def token(user="leena", aud=AUD, scope="tickets:read refunds:propose", **kw):
-    return mcp_issuer.mint(aud=aud, scope=scope, user=user, **kw)
+    return mcp_idp.mint(aud=aud, scope=scope, user=user, **kw)
 
 
 def new_payment(tenant=1, amount=50000):

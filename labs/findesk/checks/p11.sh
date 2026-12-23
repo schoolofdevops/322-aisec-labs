@@ -9,7 +9,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PIPE="$HERE/pipeline"
 CACHE="$PIPE/state/p11-checks"       # inside the lab folder: Docker can mount it on every platform
-TOOLS=findesk-pipeline-tools:2
+TOOLS=findesk-pipeline-tools:3
 UT="${FINDESK_UT_PROJECT:-findesk-ut}"
 DECOY="$UT-decoy"                    # a Compose project of its own, which an attack tries to take over
 DOTENV=".""env"                      # the name of the settings file, built here so that this file never spells it

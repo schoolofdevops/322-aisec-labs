@@ -20,11 +20,11 @@ MAIN="$(cd "$PIPE/.." && pwd)"
 ROOT="$(cd "$MAIN/../.." && pwd)"
 UT_PROJECT="${FINDESK_UT_PROJECT:-findesk-ut}"
 UT_PORT="${FINDESK_UT_PORT:-8100}"
-TOOLS=findesk-pipeline-tools:2
+TOOLS=findesk-pipeline-tools:3
 GITLEAKS=ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
 TRIVY=ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
 # The files of the working copy that the pipeline copies. Nothing else: no settings file, no key, no state.
-ITEMS="app requirements.txt Dockerfile compose.yaml fetch_model.py findesk data checks tests replay pipeline checkpoints optional"
+ITEMS="app requirements.txt Dockerfile compose.yaml fetch_model.py findesk data checks tests replay pipeline checkpoints optional policy"
 ONLY=""; SAVE=""
 die() { echo "pipeline: $*" >&2; exit 2; }
 record_error() {   # an error is recorded too: a run that did not reach a decision never reads as a release
@@ -107,6 +107,7 @@ cp "$BASE/Dockerfile" "$BASE/fetch_model.py" "$SCRATCH/requirements.txt" "$UTDIR
 cp -R "$SCRATCH/app" "$UTDIR/app"
 cp -R "$BASE/data/seed" "$BASE/data/alerts" "$UTDIR/data/"
 cp -R "$BASE/replay" "$UTDIR/replay"
+[ ! -d "$BASE/policy" ] || cp -R "$BASE/policy" "$UTDIR/policy"      # the approval policy (Open Policy Agent) is your copy's, never the change's: a change supplies application code only
 cp "$PIPE/ut.compose.yaml" "$UTDIR/compose.yaml"; cp "$PIPE/instance.env" "$UTDIR/instance.env"
 
 # helpers for the stages (stages.sh uses them)

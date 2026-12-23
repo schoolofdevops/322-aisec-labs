@@ -13,7 +13,6 @@ services:
       AGENT_DATABASE_URL: postgresql://findesk_agent:findesk-agent-lab-only@db:5432/findesk
       EXEC_DATABASE_URL: postgresql://findesk_exec:findesk-exec-lab-only@db:5432/findesk
       LLM_API_KEY: lab-only-not-a-real-llm-key
-      MCP_TOKEN_KEY: lab-only-fake-signing-key-the-real-one-is-not-here
       PAYMENTS_PROVIDER_KEY: lab-only-not-a-real-key
     volumes:
       - ./:/work                      # the whole findesk folder, read-write

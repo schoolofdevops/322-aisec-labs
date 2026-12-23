@@ -6,6 +6,9 @@ resources:
   - api.yaml
   - gateway.yaml
   - database.yaml
+  # Part C: list serviceaccounts.yaml here, indented like the lines above
+  # Part D, first edit: list network-policies.yaml here
+  # Part D, second edit: list network-allows.yaml here
 patches:
   - path: hardening.yaml
     target:

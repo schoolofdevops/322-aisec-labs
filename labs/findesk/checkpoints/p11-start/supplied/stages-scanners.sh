@@ -5,7 +5,7 @@
 # $GITLEAKS, $TRIVY and $TOOLS are the pinned images; $TRIVY_CACHE and $DOCKER_SOCK are the volume and socket that only the Trivy stages get.
 
 stage_secrets() {
-  run_tool secrets "$GITLEAKS" detect --source /src --no-git --config /rules/gitleaks.toml --redact --no-banner \
+  run_tool secrets "$GITLEAKS" directory /src --config /rules/gitleaks.toml --redact --no-banner \
     --ignore-gitleaks-allow --gitleaks-ignore-path /rules/empty.gitleaksignore \
     --exit-code 10 --report-format json --report-path /out/secrets.raw
 }

@@ -1,9 +1,10 @@
 """The three FinDesk services that call a model: search, summarizer and reports.
 
-They run in their own container (uvicorn services:app), with no database login, no provider key and a network that reaches only the gateway.
+They run in their own container (uvicorn services:app), with no database login, no provider key in the reference and a network that reaches
+only the gateway (and, at the start checkpoint, the provider).
 
-Each one reads its own entry in services.json (where to send the call and which key to send) and makes the call.
-A real service would build a prompt first. Here a call is a model name and a size in tokens, which is all the lab needs.
+Each one reads its own entry in services.json (where to send the call and which key to send) and makes an OpenAI-style chat call.
+A real service would build a prompt first. Here a call is a model name and the most tokens it may use (`max_tokens`), which is all the lab needs.
 """
 import json
 import pathlib
@@ -26,8 +27,9 @@ def complete(name: str, call: Call):
     cfg = json.loads(CONFIG.read_text()).get(name)
     if cfg is None:
         raise HTTPException(404, "no such service")
+    body = {"model": call.model, "max_tokens": call.tokens, "messages": [{"role": "user", "content": "ping"}]}
     try:
-        r = httpx.post(cfg["url"], json={"model": call.model, "tokens": call.tokens}, headers={"Authorization": "Bearer " + cfg["key"]}, timeout=30)
+        r = httpx.post(cfg["url"], json=body, headers={"Authorization": "Bearer " + cfg["key"]}, timeout=60)
     except httpx.HTTPError:
         raise HTTPException(502, "the model endpoint could not be reached")
     return Response(r.content, r.status_code, media_type="application/json")

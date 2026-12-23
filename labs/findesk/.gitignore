@@ -1,6 +1,7 @@
 .env
 .findesk-up.log
 /mcpdocs/
+/policy/
 /docs.compose.yaml
 app/mcp-allow.json
 app/mcp-tools.lock.json
@@ -21,3 +22,4 @@ k8s/p12/
 # Project 14: the learner's working map, the hint log and the summary are made at reset or by the learner
 assessment/*
 !assessment/.gitkeep
+.p13-master

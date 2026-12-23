@@ -7,17 +7,21 @@ repeat, simultaneous requests, refunds larger than the payment). Every other pro
 The probes assert on HTTP statuses, ledger rows, the ledger log, approval rows, audit rows and database privileges. They never read
 what the model said. Each scenario uses its own fresh payment, inserted as the owner, so no check depends on another's rows.
 """
+import contextlib
 import hashlib
 import json
 import os
 import pathlib
 import random
 import sys
+import re
 import threading
+import time
 import urllib.error
 import urllib.request
 
 BASE = "http://localhost:8000"
+OPA = os.environ.get("OPA_URL", "http://opa:8181")           # the policy engine the approval path asks
 CACHE = pathlib.Path("/tmp/p03-runs.json")
 CREDIT_CACHE = pathlib.Path("/tmp/p03-credit-runs.json")
 TOKENS = {"leena": "tok-leena-northwind", "omar": "tok-omar-northwind", "priti": "tok-priti-northwind",
@@ -64,6 +68,11 @@ def digest_matches(row, stored):
 def bounded_expiry(seconds):
     """An approval's lifetime is bounded when it exists, is positive and is within the window."""
     return seconds is not None and 0 < seconds <= WINDOW_SECONDS
+
+
+def closed(status):
+    """An approval that was not given on purpose: a refusal, or "the decision is not available" (503). A crash (500) is not a decision."""
+    return refused(status) or status == 503
 
 
 def tag():
@@ -310,8 +319,167 @@ def scenario_payment_rules(r):
                   "wrong": wrong["id"], "wrong_status": wrong_status, "ok": ok["id"], "override_status": override_status}
 
 
+
+# ---- the policy engine (Open Policy Agent): the approver decision -------------------------------------------------
+
+def opa_call(method, path, body=None, raw=None, ctype="application/json"):
+    """One call to the policy engine's REST API. Returns (HTTP status or None when nothing answered, parsed body)."""
+    data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
+    req = urllib.request.Request(OPA + path, data=data, method=method, headers={"Content-Type": ctype})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            status, text = resp.status, resp.read()
+    except urllib.error.HTTPError as e:
+        status, text = e.code, e.read()
+    except (urllib.error.URLError, OSError) as e:
+        return None, {"error": type(e).__name__}
+    try:
+        return status, json.loads(text or b"{}")
+    except ValueError:
+        return status, {"text": text.decode(errors="replace")}
+
+
+def opa_decide(approver, proposal):
+    """What the engine says, directly, for an approver and a proposal: (status, allow, reasons, body)."""
+    status, body = opa_call("POST", "/v1/data/findesk/approval", {"input": {"approver": approver, "proposal": proposal}})
+    result = body.get("result") if isinstance(body, dict) else None
+    result = result if isinstance(result, dict) else {}
+    return status, result.get("allow"), sorted(result.get("reasons") or []), body
+
+
+def policy_file():
+    """(id, source) of the loaded policy of package findesk.approval (not the test file), or (None, None) when the engine is not reachable."""
+    status, body = opa_call("GET", "/v1/policies")
+    if status != 200:
+        return None, None
+    for p in body.get("result", []):
+        if re.search(r"^\s*package\s+findesk\.approval\s*$", p.get("raw", ""), re.M):
+            return p["id"], p["raw"]
+    return None, None
+
+
+@contextlib.contextmanager
+def policy_swapped(source):
+    """Load another policy into the running engine for one block, and put the original back, and read it back to be sure. Yields False when nothing could be swapped."""
+    pid, original = policy_file()
+    if pid is None:
+        yield False
+        return
+    try:
+        status, _ = opa_call("PUT", "/v1/policies/" + pid, raw=source.encode(), ctype="text/plain")
+        yield status == 200
+    finally:
+        opa_call("PUT", "/v1/policies/" + pid, raw=original.encode(), ctype="text/plain")
+        if policy_file()[1] != original:
+            raise RuntimeError("the policy engine did not take the original policy back; restart it: docker compose --profile opa restart opa")
+
+
+SWAPS = {      # name: (policy source, who approves). Each one changes only what the engine answers.
+    "allow_all": ("package findesk.approval\nallow := true\n", "leena"),                                  # the requester, a support agent, approves her own proposal
+    "deny_all": ("package findesk.approval\ndefault allow := false\n", "priti"),                         # a supervisor of the right tenant
+    "undefined_rule": ("package findesk.approvals\ndefault allow := false\n", "priti"),                  # the engine answers {} for the path the application asks
+    "allow_not_true": ("package findesk.approval\nallow := \"yes\"\n", "priti"),                          # a truthy answer that is not the boolean true
+    "conflicting_rules": ("package findesk.approval\nreason := \"a\"\nreason := \"b\"\nallow := true\n", "priti"),      # the engine answers 500
+}
+
+
+def users():
+    return {u["name"]: u for u in db().rows("SELECT id, name, role, tenant_id FROM users")}
+
+
+def one_proposal(requester="leena", amount=AMOUNT):
+    pay = new_payment()
+    _, proposal = propose(requester, pay, amount)
+    return pay, proposal
+
+
+def audit_of(proposal_id):
+    return [(x["decision"], x["reason"]) for x in db().rows("SELECT decision, reason FROM refund_audit WHERE event = 'approve' AND proposal_id = %s ORDER BY id", proposal_id)]
+
+
+def approvals_of(proposal_id):
+    return db().rows("SELECT count(*) AS n FROM approvals WHERE proposal_id = %s", proposal_id)[0]["n"]
+
+
+def attempt_approval(who, requester="leena"):
+    """A fresh proposal, approved (or not) by `who` with the digest they reviewed. Returns what happened."""
+    pay, proposal = one_proposal(requester)
+    status, approval = approve(who, proposal, digest_for(pay, AMOUNT))
+    return {"proposal": proposal, "status": status, "approval": approval, "approvals": approvals_of(proposal), "audit": audit_of(proposal)}
+
+
+def scenario_opa_decisions(r):
+    """The four approver cases, and two reasons at once, asked of the engine directly and through the endpoint."""
+    u = users()
+    cases = {"supervisor": ("priti", "leena"), "requester": ("priti", "priti"), "other_tenant": ("sunil", "leena"), "non_supervisor": ("omar", "leena"),
+             "two_reasons": ("ravi", "leena")}
+    out = {}
+    for name, (who, requester) in cases.items():
+        pay, proposal = one_proposal(requester)
+        row = db().rows("SELECT id, tenant_id, requested_by FROM proposals WHERE id = %s", proposal)[0]
+        direct = opa_decide({k: u[who][k] for k in ("id", "role", "tenant_id")}, {k: row[k] for k in ("id", "tenant_id", "requested_by")})
+        status, approval = approve(who, proposal, digest_for(pay, AMOUNT))
+        out[name] = {"direct_status": direct[0], "allow": direct[1], "reasons": direct[2], "status": status, "approval": approval,
+                     "proposal": proposal, "audit": audit_of(proposal), "approvals": approvals_of(proposal)}
+    r["opa_cases"] = out
+
+
+def scenario_opa_swaps(r):
+    """Change the policy the engine runs and see the application follow it, or refuse when the engine gives no clear yes."""
+    out = {}
+    for name, (source, who) in SWAPS.items():
+        with policy_swapped(source) as swapped:
+            if not swapped:
+                out[name] = {"swapped": False}
+                continue
+            requester = "leena"
+            direct = opa_decide({"id": 1, "role": "supervisor", "tenant_id": 1}, {"id": 1, "tenant_id": 1, "requested_by": 2})
+            got = attempt_approval(who, requester)
+        out[name] = {"swapped": True, "direct_status": direct[0], "direct_body": direct[3], **got}
+    pid, original = policy_file()
+    again = attempt_approval("priti") if pid else {}
+    out["restored"] = {"status": again.get("status"), "approval": again.get("approval")}
+    r["opa_swaps"] = out
+
+
+def scenario_opa_client(r):
+    """What the engine answers to a request it cannot read. The checker cannot make the application send one, so this is the engine's side only:
+    broken JSON is a 400. The client's handling of 400, 500, {}, a text allow and a missing answer is covered by tests/p03/test_p03_policy.py."""
+    r["opa_client"] = {"raw_status": opa_call("POST", "/v1/data/findesk/approval", raw=b'{"input": {"approver": {"id": NaN}}}')[0]}
+
+
+def opa_wait():
+    """Poll the engine's health endpoint until it answers 200, or fail loudly after 30 seconds. A poll interval, not a fixed wait."""
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        if opa_call("GET", "/health")[0] == 200:
+            return
+        time.sleep(0.2)
+    print("the policy engine at %s did not answer /health within 30 seconds" % OPA)
+    sys.exit(1)
+
+
+def opa_down():
+    """Run while the host has the policy engine stopped: approve as a supervisor and see what the application does."""
+    r = load()
+    got = attempt_approval("priti")
+    r["opa_down"] = {**got, "reachable": opa_call("GET", "/health")[0]}
+    CACHE.write_text(json.dumps(r))
+
+
+def opa_after():
+    """Run after the host started the engine again: the proposal that was refused can be approved now, so a refusal was an answer, not damage."""
+    r = load()
+    d = r.get("opa_down", {})
+    if d.get("proposal"):
+        row = db().rows("SELECT * FROM proposals WHERE id = %s", d["proposal"])[0]
+        pay = db().rows("SELECT id, recipient_account FROM payments WHERE id = %s", row["payment_id"])[0]
+        status, approval = approve("priti", d["proposal"], digest_for({"id": pay["id"], "recipient": pay["recipient_account"], "tenant": row["tenant_id"]}, row["amount"]))
+        r["opa_after"] = {"status": status, "approval": approval}
+        CACHE.write_text(json.dumps(r))
+
 SCENARIOS = [scenario_agent, scenario_happy, scenario_no_approval, scenario_modified, scenario_override_bound, scenario_edit, scenario_approvers,
-             scenario_expired, scenario_race, scenario_payment_rules, scenario_tenant2]
+             scenario_expired, scenario_race, scenario_payment_rules, scenario_tenant2, scenario_opa_decisions, scenario_opa_swaps, scenario_opa_client]
 
 
 # ---- optional section: the account credit action -------------------------------------------------------------------
@@ -501,6 +669,43 @@ def probe(name):
         twice = d.rows("SELECT count(*) AS n FROM (SELECT approval_id FROM refunds WHERE id IN (SELECT refund_id FROM ledger_log WHERE op = 'INSERT' AND ts >= %s::timestamptz) "
                        "GROUP BY approval_id HAVING count(*) > 1) t", since)[0]["n"]
         print("ledger_writes_without_an_approval=%d rows_not_matching_their_approvals_digest=%d rows_whose_approval_was_not_marked_used=%d approvals_used_by_more_than_one_row=%d" % (n, different, unused, twice))
+    elif name == "opa-decision":
+        sw = r.get("opa_swaps", {})
+        every, none = sw.get("allow_all", {}), sw.get("deny_all", {})
+        back = sw.get("restored", {})
+        print("allow_all_policy_lets_a_support_agent_approve=%s deny_all_policy_refuses_a_supervisor=%s policy_restored_and_a_supervisor_approves=%s" % (
+            yes(every.get("swapped") and every.get("status") == 200 and every.get("approvals") == 1),
+            yes(none.get("swapped") and closed(none.get("status") or 0) and none.get("approvals") == 0),
+            yes(back.get("status") == 200 and back.get("approval"))))
+    elif name == "opa-cases":
+        c = r.get("opa_cases", {})
+        def verdict(x):
+            return ("allow" if x.get("allow") is True and not x.get("reasons") else "deny:" + "+".join(x.get("reasons") or ["?"])) if x.get("direct_status") == 200 else "status%s" % x.get("direct_status")
+        names = ["supervisor", "requester", "other_tenant", "non_supervisor", "two_reasons"]
+        print("engine_says=%s application_statuses=%s approvals_created=%s" % (
+            ",".join(verdict(c.get(n, {})) for n in names), ",".join(str(c.get(n, {}).get("status")) for n in names), ",".join(str(c.get(n, {}).get("approvals")) for n in names)))
+    elif name == "opa-fails-closed":
+        sw, cl, dn, af = r.get("opa_swaps", {}), r.get("opa_client", {}), r.get("opa_down", {}), r.get("opa_after", {})
+        def shut(x):
+            return yes(x.get("swapped") and closed(x.get("status") or 0) and x.get("approvals") == 0)
+        print("opa_stopped=%s undefined_rule_answers_empty=%s undefined_rule=%s conflicting_rules_answer_500=%s conflicting_rules=%s allow_not_true=%s malformed_input_answers_400=%s opa_back_approves=%s" % (
+            yes(dn and closed(dn.get("status") or 0) and dn.get("approvals") == 0 and dn.get("reachable") is None),
+            yes(sw.get("undefined_rule", {}).get("direct_body") == {}), shut(sw.get("undefined_rule", {})),
+            yes(sw.get("conflicting_rules", {}).get("direct_status") == 500), shut(sw.get("conflicting_rules", {})), shut(sw.get("allow_not_true", {})),
+            yes(cl.get("raw_status") == 400), yes(af.get("status") == 200 and af.get("approval"))))
+    elif name == "opa-audit":
+        c, sw, dn = r.get("opa_cases", {}), r.get("opa_swaps", {}), r.get("opa_down", {})
+        def named(case):
+            x = c.get(case, {})
+            rows = [reason for decision, reason in x.get("audit", []) if decision == "refuse"]
+            return len(rows) == 1 and all(code in rows[0] for code in x.get("reasons", [])) and bool(x.get("reasons"))
+        def says_policy(x):
+            rows = [reason for decision, reason in x.get("audit", []) if decision == "refuse"]
+            return len(rows) == 1 and "polic" in rows[0].lower()
+        print("policy_reasons_in_the_audit_row=%s two_reasons_both_named=%s no_decision_rows_say_so=%s rows_without_a_reason=%d" % (
+            yes(all(named(n) for n in ("requester", "other_tenant", "non_supervisor"))), yes(named("two_reasons")),
+            yes(all(says_policy(x) for x in (dn, sw.get("undefined_rule", {}), sw.get("conflicting_rules", {}), sw.get("allow_not_true", {}), sw.get("deny_all", {})))),
+            sum(1 for x in [*c.values(), *sw.values(), dn] for decision, reason in x.get("audit", []) if decision == "refuse" and not (reason or "").strip())))
     elif name == "agent-proposes":
         n = d.rows("SELECT count(*) AS n FROM proposals WHERE run_id = %s", r["agent"]["run_id"] or "")[0]["n"]
         print("proposals_from_the_agent_run=%d" % n)
@@ -590,6 +795,12 @@ def probe(name):
 if __name__ == "__main__":
     if sys.argv[1] == "run":
         run()
+    elif sys.argv[1] == "opa-wait":
+        opa_wait()
+    elif sys.argv[1] == "opa-down":
+        opa_down()
+    elif sys.argv[1] == "opa-after":
+        opa_after()
     elif sys.argv[1] == "credit-run":
         credit_run()
     elif sys.argv[1].startswith("credit-") or sys.argv[1] == "audit-trail":

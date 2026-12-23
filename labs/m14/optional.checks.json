@@ -2,13 +2,13 @@
   "checks": [
     {
       "id": "slow-misuse-stopped",
-      "describe": "a slow log, spread over 110 minutes and never above 2,000 tokens in a minute, still hits the daily ceiling, gets 429 and raises one alert for the summarizer only",
+      "describe": "a slow log, spread over 110 minutes and never above 2,000 tokens in a minute, still reaches the daily ceiling, gets 429 for the summarizer once the spend log shows it at 30000",
       "run": "labs/findesk/findesk probe p13 slow",
       "assert": {
-        "matches": "^peak_tokens_in_one_minute_under_2000=yes summarizer_calls_refused=yes alert_rows=1 alerted=summarizer$"
+        "matches": "^peak_tokens_in_one_minute_under_2000=yes summarizer_calls_refused=yes summarizer_stopped_at_its_ceiling=yes$"
       },
       "weight": 1,
-      "hint": "This needs the controls of Part C; nothing else to add."
+      "hint": "This needs the keys of Part B and C; nothing else to add."
     },
     {
       "id": "rotated-key-old-key-refused",

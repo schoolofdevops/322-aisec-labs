@@ -2,7 +2,7 @@
 import pytest
 
 import db
-pytest.importorskip("mcp_issuer")                 # present only on the p04 checkpoints
+pytest.importorskip("mcp_idp")                 # present only on the p04 checkpoints
 from p04util import AUD, token, new_payment, mcp  # noqa: F401  (mcp is a fixture)
 from p04rpc import call, request
 
@@ -19,7 +19,7 @@ def test_right_token_lists_and_calls_tools(mcp):
     assert status == 200 and not body["result"].get("isError")
 
 
-@pytest.mark.parametrize("aud", ["https://reporting.findesk.example", AUD + "-reporting", "http://localhost:8000", "*"])
+@pytest.mark.parametrize("aud", ["https://reporting.findesk.example", AUD + "-reporting", "http://localhost:8000", "http://localhost:8000/*"])
 def test_other_audience_is_401_before_any_tool_runs(mcp, aud):
     before = tools_called()
     assert call(mcp.post, token(aud=aud), "get_ticket", ticket_id=2002)[0] == 401
@@ -29,7 +29,7 @@ def test_other_audience_is_401_before_any_tool_runs(mcp, aud):
 
 def test_no_token_expired_and_forged_are_401(mcp):
     assert call(mcp.post, None, "get_ticket", ticket_id=2002)[0] == 401
-    assert call(mcp.post, token(ttl=-60), "get_ticket", ticket_id=2002)[0] == 401
+    assert call(mcp.post, token(check_expired="1"), "get_ticket", ticket_id=2002)[0] == 401
     assert call(mcp.post, token()[:-3] + "abc", "get_ticket", ticket_id=2002)[0] == 401
 
 
